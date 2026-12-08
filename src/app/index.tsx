@@ -2,6 +2,7 @@ import { DesignSystem } from "@/constants/theme";
 import { useAuth } from "@/context/AuthContext";
 import { Booking, Schedule, Station, supabase } from "@/lib/supabase";
 import { Stasiun } from "@/types";
+import * as Location from "expo-location";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -37,11 +38,85 @@ export interface TrainItem {
   tujuanKode?: string;
 }
 
+interface StationCoordinate extends Stasiun {
+  latitude: number;
+  longitude: number;
+}
+
+interface NearestStationResult {
+  station: StationCoordinate;
+  distanceKm: number;
+}
+
+// Daftar statis minimal 5 stasiun beserta kode, latitude, dan longitude (Modul 5: expo-location)
+const STASIUN_KOORDINAT: StationCoordinate[] = [
+  {
+    kode: "ML",
+    nama: "Stasiun Malang",
+    kota: "Malang",
+    latitude: -7.9778,
+    longitude: 112.6371,
+  },
+  {
+    kode: "SGU",
+    nama: "Stasiun Surabaya Gubeng",
+    kota: "Surabaya",
+    latitude: -7.2654,
+    longitude: 112.752,
+  },
+  {
+    kode: "TA",
+    nama: "Stasiun Tulungagung",
+    kota: "Tulungagung",
+    latitude: -8.0637,
+    longitude: 111.9032,
+  },
+  {
+    kode: "BL",
+    nama: "Stasiun Blitar",
+    kota: "Blitar",
+    latitude: -8.1011,
+    longitude: 112.1629,
+  },
+  {
+    kode: "KD",
+    nama: "Stasiun Kediri",
+    kota: "Kediri",
+    latitude: -7.8172,
+    longitude: 112.0156,
+  },
+];
+
+// Fungsi terpisah untuk menghitung jarak dua titik koordinat (km) menggunakan rumus Haversine
+function calculateDistanceKm(
+  lat1: number,
+  lon1: number,
+  lat2: number,
+  lon2: number
+): number {
+  const toRadians = (deg: number) => (deg * Math.PI) / 180;
+  const EARTH_RADIUS_KM = 6371;
+
+  const dLat = toRadians(lat2 - lat1);
+  const dLon = toRadians(lon2 - lon1);
+
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRadians(lat1)) *
+      Math.cos(toRadians(lat2)) *
+      Math.sin(dLon / 2) *
+      Math.sin(dLon / 2);
+
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return EARTH_RADIUS_KM * c;
+}
+
 // Data Fallback Pilihan Stasiun Jawa Timur & Nasional
 const DAFTAR_STASIUN_DEFAULT: Stasiun[] = [
   { kode: "SGU", nama: "Stasiun Surabaya Gubeng", kota: "Surabaya" },
   { kode: "ML", nama: "Stasiun Malang", kota: "Malang" },
   { kode: "KD", nama: "Stasiun Kediri", kota: "Kediri" },
+  { kode: "TA", nama: "Stasiun Tulungagung", kota: "Tulungagung" },
   { kode: "YK", nama: "Stasiun Yogyakarta", kota: "Yogyakarta" },
   { kode: "GMR", nama: "Stasiun Gambir", kota: "Jakarta" },
   { kode: "BD", nama: "Stasiun Bandung", kota: "Bandung" },
@@ -142,7 +217,7 @@ export default function HomeScreen() {
 
   // Navigation tab state (Beranda, Tiket Saya, Bantuan, Akun)
   const [activeTab, setActiveTab] = useState<
-    "beranda" | "tiket" | "bantuan" | "akun"
+    "beranda" | "tiket" | "feedback" | "akun" 
   >("beranda");
   const activeTabRef = useRef(activeTab);
   activeTabRef.current = activeTab;
@@ -177,6 +252,14 @@ export default function HomeScreen() {
   const [hasSearched, setHasSearched] = useState(false);
   const [searching, setSearching] = useState(false);
   const [supabaseTrains, setSupabaseTrains] = useState<TrainItem[]>([]);
+
+  // State Fitur Stasiun Terdekat (expo-location)
+  const [deviceLocation, setDeviceLocation] =
+    useState<Location.LocationObject | null>(null);
+  const [nearestStation, setNearestStation] =
+    useState<NearestStationResult | null>(null);
+  const [isLocating, setIsLocating] = useState(false);
+  const [locationMessage, setLocationMessage] = useState<string | null>(null);
 
   // User Bookings state dari Supabase (public.bookings join schedules)
   const [userBookings, setUserBookings] = useState<Booking[]>([]);
@@ -526,6 +609,88 @@ export default function HomeScreen() {
     setTujuan(temp);
   };
 
+  // Cari Stasiun Keberangkatan Terdekat berdasarkan GPS perangkat (expo-location)
+  const findNearestStation = async () => {
+    setIsLocating(true);
+    setLocationMessage(null);
+
+    try {
+      const permissionResponse: Location.LocationPermissionResponse =
+        await Location.requestForegroundPermissionsAsync();
+
+      if (permissionResponse.status !== "granted") {
+        const deniedMsg =
+          "Izin akses lokasi ditolak. Aktifkan izin lokasi perangkat agar aplikasi dapat menemukan stasiun terdekat.";
+        setLocationMessage(deniedMsg);
+        setNearestStation(null);
+        Alert.alert("Izin Lokasi Ditolak", deniedMsg);
+        return;
+      }
+
+      const currentLocation: Location.LocationObject =
+        await Location.getCurrentPositionAsync({});
+      setDeviceLocation(currentLocation);
+
+      const { latitude, longitude } = currentLocation.coords;
+
+      let closestStation: StationCoordinate = STASIUN_KOORDINAT[0];
+      let minDistance = calculateDistanceKm(
+        latitude,
+        longitude,
+        closestStation.latitude,
+        closestStation.longitude
+      );
+
+      for (let i = 1; i < STASIUN_KOORDINAT.length; i++) {
+        const candidate = STASIUN_KOORDINAT[i];
+        const distance = calculateDistanceKm(
+          latitude,
+          longitude,
+          candidate.latitude,
+          candidate.longitude
+        );
+        if (distance < minDistance) {
+          minDistance = distance;
+          closestStation = candidate;
+        }
+      }
+
+      setNearestStation({
+        station: closestStation,
+        distanceKm: minDistance,
+      });
+
+      // Otomatis isi state stasiun keberangkatan (asal) dengan stasiun terdekat
+      const matchedStation = daftarStasiun.find(
+        (s) => s.kode.toUpperCase() === closestStation.kode.toUpperCase()
+      );
+      const nextAsal: Stasiun = matchedStation || {
+        kode: closestStation.kode,
+        nama: closestStation.nama,
+        kota: closestStation.kota,
+      };
+      setAsal(nextAsal);
+
+      // Pastikan stasiun tujuan tidak bentrok dengan stasiun asal terdekat
+      if (tujuan.kode.toUpperCase() === nextAsal.kode.toUpperCase()) {
+        const alternativeTujuan =
+          daftarStasiun.find(
+            (s) => s.kode.toUpperCase() !== nextAsal.kode.toUpperCase()
+          ) || DAFTAR_STASIUN_DEFAULT[0];
+        setTujuan(alternativeTujuan);
+      }
+    } catch (err: any) {
+      const errorMsg =
+        err?.message ||
+        "Gagal mengambil posisi GPS. Pastikan layanan lokasi pada perangkat aktif.";
+      setLocationMessage(errorMsg);
+      setNearestStation(null);
+      Alert.alert("Gagal Mendapatkan Lokasi", errorMsg);
+    } finally {
+      setIsLocating(false);
+    }
+  };
+
   // Filter Stasiun di Modal
   const filteredStations = useMemo(() => {
     return daftarStasiun.filter((stasiun) => {
@@ -848,6 +1013,8 @@ export default function HomeScreen() {
                 </View>
               </View>
 
+            
+
               {/* FORM PEMESANAN */}
               <View
                 style={[
@@ -979,6 +1146,100 @@ export default function HomeScreen() {
                       {tujuan.kota}
                     </Text>
                   </TouchableOpacity>
+                </View>
+
+                {/* Tombol & Info Stasiun Terdekat (expo-location) */}
+                <View style={styles.nearestStationSection}>
+                  <TouchableOpacity
+                    style={[
+                      styles.nearestStationBtn,
+                      {
+                        backgroundColor: isDarkMode ? "#1E3A5F" : colors.lightBlue,
+                        borderColor: isDarkMode ? "#3B82F6" : "#BFDBFE",
+                      },
+                      isLocating && styles.nearestStationBtnDisabled,
+                    ]}
+                    onPress={findNearestStation}
+                    disabled={isLocating}
+                    activeOpacity={0.75}
+                    accessibilityRole="button"
+                    accessibilityLabel="Gunakan Stasiun Terdekat"
+                  >
+                    {isLocating ? (
+                      <ActivityIndicator
+                        size="small"
+                        color={isDarkMode ? "#93C5FD" : colors.primary}
+                        style={{ marginRight: 8 }}
+                      />
+                    ) : (
+                      <Text style={styles.nearestStationIcon}>📍</Text>
+                    )}
+                    <Text
+                      style={[
+                        styles.nearestStationBtnText,
+                        { color: isDarkMode ? "#E0F2FE" : colors.primary },
+                      ]}
+                    >
+                      {isLocating
+                        ? "Mencari Stasiun Terdekat..."
+                        : "Gunakan Stasiun Terdekat"}
+                    </Text>
+                  </TouchableOpacity>
+
+                  {nearestStation && (
+                    <View
+                      style={[
+                        styles.nearestResultBox,
+                        {
+                          backgroundColor: isDarkMode ? "#0F291E" : "#ECFDF5",
+                          borderColor: isDarkMode ? "#10B981" : "#A7F3D0",
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.nearestResultTitle,
+                          { color: isDarkMode ? "#6EE7B7" : "#065F46" },
+                        ]}
+                      >
+                        ✓ Stasiun Terdekat: {nearestStation.station.nama} (
+                        {nearestStation.station.kode})
+                      </Text>
+                      <Text
+                        style={[
+                          styles.nearestResultSub,
+                          { color: isDarkMode ? "#A7F3D0" : "#047857" },
+                        ]}
+                      >
+                        Estimasi jarak:{" "}
+                        {nearestStation.distanceKm.toFixed(1)} km
+                        {deviceLocation
+                          ? ` • GPS (${deviceLocation.coords.latitude.toFixed(4)}, ${deviceLocation.coords.longitude.toFixed(4)})`
+                          : ""}
+                      </Text>
+                    </View>
+                  )}
+
+                  {locationMessage && (
+                    <View
+                      style={[
+                        styles.locationErrorBox,
+                        {
+                          backgroundColor: isDarkMode ? "#3B1519" : "#FEF2F2",
+                          borderColor: isDarkMode ? "#EF4444" : "#FECACA",
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.locationErrorText,
+                          { color: isDarkMode ? "#FCA5A5" : "#B91C1C" },
+                        ]}
+                      >
+                        ⚠️ {locationMessage}
+                      </Text>
+                    </View>
+                  )}
                 </View>
 
                 <View
@@ -1956,14 +2217,14 @@ export default function HomeScreen() {
             </View>
           )}
 
-          {/* TAB BANTUAN */}
-          {activeTab === "bantuan" && (
+          {/* TAB feedback */}
+          {activeTab === "feedback" && (
             <View style={styles.tabContentContainer}>
               <View style={styles.tabContentHeader}>
                 <Text
                   style={[styles.tabContentTitle, { color: theme.textPrimary }]}
                 >
-                  Pusat Bantuan
+                  Pusat feedback
                 </Text>
                 <Text
                   style={[styles.tabContentSub, { color: theme.textSecondary }]}
@@ -2054,6 +2315,8 @@ export default function HomeScreen() {
               </View>
             </View>
           )}
+
+  
 
           {/* TAB AKUN */}
           {activeTab === "akun" && (
@@ -2346,25 +2609,25 @@ export default function HomeScreen() {
             </Text>
           </TouchableOpacity>
 
-          {/* Tab 3: Bantuan */}
+          {/* Tab 3: feedback */}
           <TouchableOpacity
             style={styles.bottomNavItem}
-            onPress={() => setActiveTab("bantuan")}
+            onPress={() => setActiveTab("feedback")}
             activeOpacity={0.7}
             accessibilityRole="tab"
-            accessibilityState={{ selected: activeTab === "bantuan" }}
-            accessibilityLabel="Tab Bantuan"
+            accessibilityState={{ selected: activeTab === "feedback" }}
+            accessibilityLabel="Tab feedback"
           >
             <View style={styles.tabIconWrapper}>
               <Text
                 style={[
                   styles.tabIconText,
-                  activeTab === "bantuan" && styles.tabIconTextActive,
+                  activeTab === "feedback" && styles.tabIconTextActive,
                 ]}
               >
                 💬
               </Text>
-              {activeTab === "bantuan" && (
+              {activeTab === "feedback" && (
                 <View style={styles.activeTabIndicatorDot} />
               )}
             </View>
@@ -2372,10 +2635,10 @@ export default function HomeScreen() {
               style={[
                 styles.bottomNavLabel,
                 { color: theme.textSecondary },
-                activeTab === "bantuan" && styles.bottomNavLabelActive,
+                activeTab === "feedback" && styles.bottomNavLabelActive,
               ]}
             >
-              Bantuan
+              feedback
             </Text>
           </TouchableOpacity>
 
@@ -3724,5 +3987,57 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     textAlign: "left",
     flexWrap: "wrap",
+  },
+
+  // Nearest Station (expo-location) Styles
+  nearestStationSection: {
+    marginTop: 12,
+  },
+  nearestStationBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  nearestStationBtnDisabled: {
+    opacity: 0.7,
+  },
+  nearestStationIcon: {
+    fontSize: 14,
+    marginRight: 6,
+  },
+  nearestStationBtnText: {
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  nearestResultBox: {
+    marginTop: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  nearestResultTitle: {
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  nearestResultSub: {
+    fontSize: 11,
+    marginTop: 2,
+    fontWeight: "500",
+  },
+  locationErrorBox: {
+    marginTop: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  locationErrorText: {
+    fontSize: 12,
+    fontWeight: "600",
   },
 });

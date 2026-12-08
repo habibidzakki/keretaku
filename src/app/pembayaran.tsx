@@ -1,3 +1,4 @@
+import * as LocalAuthentication from "expo-local-authentication";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useEffect, useMemo, useState } from "react";
 import {
@@ -124,6 +125,83 @@ export default function PembayaranScreen() {
   };
 
   // ==========================================
+  // VERIFIKASI KEAMANAN BIOMETRIK (expo-local-authentication)
+  // ==========================================
+  const [isBiometricVerified, setIsBiometricVerified] = useState<boolean>(false);
+  const [authMessage, setAuthMessage] = useState<string | null>(null);
+  const [isAuthenticating, setIsAuthenticating] = useState<boolean>(false);
+  const [supportedAuthTypes, setSupportedAuthTypes] = useState<
+    LocalAuthentication.AuthenticationType[]
+  >([]);
+
+  const formatAuthTypeLabel = (type: LocalAuthentication.AuthenticationType): string => {
+    switch (type) {
+      case LocalAuthentication.AuthenticationType.FINGERPRINT:
+        return "Sidik Jari";
+      case LocalAuthentication.AuthenticationType.FACIAL_RECOGNITION:
+        return "Pengenalan Wajah";
+      case LocalAuthentication.AuthenticationType.IRIS:
+        return "Pemindai Iris";
+      default:
+        return "Biometrik";
+    }
+  };
+
+  const handleBiometricVerification = async () => {
+    setAuthMessage(null);
+    setIsAuthenticating(true);
+
+    try {
+      const hasHardware = await LocalAuthentication.hasHardwareAsync();
+      if (!hasHardware) {
+        setIsBiometricVerified(false);
+        setAuthMessage(
+          "Perangkat ini tidak mendukung autentikasi biometrik (Sidik Jari / Face ID). Pembayaran memerlukan perangkat dengan sensor biometrik."
+        );
+        return;
+      }
+
+      const isEnrolled = await LocalAuthentication.isEnrolledAsync();
+      if (!isEnrolled) {
+        setIsBiometricVerified(false);
+        setAuthMessage(
+          "Belum ada biometrik yang terdaftar di perangkat ini. Silakan daftarkan Sidik Jari atau Face ID pada pengaturan perangkat Anda terlebih dahulu."
+        );
+        return;
+      }
+
+      const authTypes = await LocalAuthentication.supportedAuthenticationTypesAsync();
+      setSupportedAuthTypes(authTypes);
+
+      const result: LocalAuthentication.LocalAuthenticationResult =
+        await LocalAuthentication.authenticateAsync({
+          promptMessage: "Verifikasi identitas untuk melanjutkan pembayaran",
+          cancelLabel: "Batal",
+        });
+
+      if (result.success) {
+        setIsBiometricVerified(true);
+        setAuthMessage(null);
+      } else {
+        setIsBiometricVerified(false);
+        const failReason =
+          result.error === "user_cancel" || result.error === "app_cancel"
+            ? "Verifikasi biometrik dibatalkan oleh pengguna. Silakan verifikasi ulang untuk melanjutkan pembayaran."
+            : `Verifikasi biometrik gagal (${result.error}). Silakan coba lagi.`;
+        setAuthMessage(failReason);
+      }
+    } catch (err: any) {
+      setIsBiometricVerified(false);
+      setAuthMessage(
+        err?.message ||
+          "Terjadi kendala saat mengakses autentikasi biometrik perangkat."
+      );
+    } finally {
+      setIsAuthenticating(false);
+    }
+  };
+
+  // ==========================================
   // SIMULASI PROSES PEMBAYARAN
   // ==========================================
   const [isProcessing, setIsProcessing] = useState(false);
@@ -132,6 +210,14 @@ export default function PembayaranScreen() {
   const handleSimulatePayment = async () => {
     if (isExpired) {
       Alert.alert("Kedaluwarsa", "Waktu pembayaran telah habis. Silakan buat pesanan baru.");
+      return;
+    }
+
+    if (!isBiometricVerified) {
+      const warnMsg =
+        "Harap selesaikan verifikasi keamanan biometrik terlebih dahulu sebelum melanjutkan pembayaran.";
+      setAuthMessage(warnMsg);
+      Alert.alert("Verifikasi Biometrik Diperlukan 🔐", warnMsg);
       return;
     }
 
@@ -601,6 +687,90 @@ export default function PembayaranScreen() {
               </View>
             </View>
           )}
+
+          {/* ========================================================
+              KARTU VERIFIKASI KEAMANAN BIOMETRIK (expo-local-authentication)
+             ======================================================== */}
+          <Text style={styles.sectionTitle}>VERIFIKASI KEAMANAN PEMBAYARAN</Text>
+          <View
+            style={[
+              styles.biometricCard,
+              isBiometricVerified && styles.biometricCardVerified,
+            ]}
+          >
+            <View style={styles.biometricHeaderRow}>
+              <View style={styles.biometricTitleGroup}>
+                <Text style={styles.biometricIcon}>
+                  {isBiometricVerified ? "✅" : "🔐"}
+                </Text>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.biometricTitle}>
+                    Verifikasi Biometrik Perangkat
+                  </Text>
+                  <Text style={styles.biometricSubtitle}>
+                    {isBiometricVerified
+                      ? "Identitas berhasil diverifikasi. Anda dapat menyelesaikan pembayaran."
+                      : "Konfirmasi identitas dengan Sidik Jari / Face ID sebelum membayar."}
+                  </Text>
+                </View>
+              </View>
+              <View
+                style={[
+                  styles.biometricStatusBadge,
+                  isBiometricVerified
+                    ? styles.biometricBadgeSuccess
+                    : styles.biometricBadgePending,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.biometricStatusBadgeText,
+                    isBiometricVerified
+                      ? styles.biometricBadgeTextSuccess
+                      : styles.biometricBadgeTextPending,
+                  ]}
+                >
+                  {isBiometricVerified ? "Terverifikasi" : "Wajib"}
+                </Text>
+              </View>
+            </View>
+
+            {supportedAuthTypes.length > 0 && (
+              <Text style={styles.biometricMethodInfo}>
+                Metode terdeteksi:{" "}
+                {supportedAuthTypes.map(formatAuthTypeLabel).join(", ")}
+              </Text>
+            )}
+
+            <TouchableOpacity
+              style={[
+                styles.biometricActionBtn,
+                isBiometricVerified && styles.biometricActionBtnVerified,
+                (isAuthenticating || isExpired) && styles.payButtonDisabled,
+              ]}
+              onPress={handleBiometricVerification}
+              disabled={isAuthenticating || isExpired}
+              activeOpacity={0.8}
+              accessibilityRole="button"
+              accessibilityLabel="Verifikasi Biometrik"
+            >
+              {isAuthenticating ? (
+                <ActivityIndicator size="small" color={colors.white} />
+              ) : (
+                <Text style={styles.biometricActionBtnText}>
+                  {isBiometricVerified
+                    ? "✓ Identitas Terverifikasi (Verifikasi Ulang)"
+                    : "🔒 Verifikasi Biometrik Sekarang"}
+                </Text>
+              )}
+            </TouchableOpacity>
+
+            {authMessage && (
+              <View style={styles.authErrorBox}>
+                <Text style={styles.authErrorText}>⚠️ {authMessage}</Text>
+              </View>
+            )}
+          </View>
         </ScrollView>
 
         {/* ========================================================
@@ -620,17 +790,22 @@ export default function PembayaranScreen() {
           <TouchableOpacity
             style={[
               styles.paySimulateButton,
-              (isExpired || isProcessing) && styles.payButtonDisabled,
+              (isExpired || isProcessing || !isBiometricVerified) &&
+                styles.payButtonDisabled,
             ]}
             onPress={handleSimulatePayment}
-            disabled={isExpired || isProcessing}
+            disabled={isExpired || isProcessing || !isBiometricVerified}
             activeOpacity={0.85}
           >
             {isProcessing ? (
               <ActivityIndicator color={colors.white} />
             ) : (
               <Text style={styles.paySimulateButtonText}>
-                {isExpired ? "Waktu Habis" : "Bayar Sekarang (Simulasi)"}
+                {isExpired
+                  ? "Waktu Habis"
+                  : !isBiometricVerified
+                  ? "Verifikasi Dulu"
+                  : "Bayar Sekarang (Simulasi)"}
               </Text>
             )}
           </TouchableOpacity>
@@ -1337,6 +1512,117 @@ const styles = StyleSheet.create({
     color: colors.white,
     fontSize: 14,
     fontWeight: "800",
+  },
+
+  // Biometric Security Verification Styles
+  biometricCard: {
+    backgroundColor: colors.white,
+    borderRadius: 16,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    marginBottom: 16,
+    ...Platform.select({
+      ios: {
+        shadowColor: "#000",
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.05,
+        shadowRadius: 6,
+      },
+      android: {
+        elevation: 2,
+      },
+    }),
+  },
+  biometricCardVerified: {
+    borderColor: "#86EFAC",
+    backgroundColor: "#F0FDF4",
+  },
+  biometricHeaderRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    gap: 10,
+    marginBottom: 12,
+  },
+  biometricTitleGroup: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 10,
+  },
+  biometricIcon: {
+    fontSize: 22,
+    marginTop: 1,
+  },
+  biometricTitle: {
+    fontSize: 14,
+    fontWeight: "800",
+    color: colors.textPrimary,
+  },
+  biometricSubtitle: {
+    fontSize: 12,
+    color: colors.textSecondary,
+    marginTop: 2,
+    lineHeight: 17,
+  },
+  biometricStatusBadge: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  biometricBadgePending: {
+    backgroundColor: "#FEF3C7",
+  },
+  biometricBadgeSuccess: {
+    backgroundColor: "#DCFCE7",
+  },
+  biometricStatusBadgeText: {
+    fontSize: 11,
+    fontWeight: "700",
+  },
+  biometricBadgeTextPending: {
+    color: "#B45309",
+  },
+  biometricBadgeTextSuccess: {
+    color: "#15803D",
+  },
+  biometricMethodInfo: {
+    fontSize: 11,
+    fontWeight: "600",
+    color: colors.primary,
+    marginBottom: 10,
+  },
+  biometricActionBtn: {
+    backgroundColor: colors.primary,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  biometricActionBtnVerified: {
+    backgroundColor: colors.success,
+  },
+  biometricActionBtnText: {
+    color: colors.white,
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  authErrorBox: {
+    marginTop: 10,
+    backgroundColor: "#FEF2F2",
+    borderColor: "#FECACA",
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+  },
+  authErrorText: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#B91C1C",
+    lineHeight: 17,
   },
 });
 
