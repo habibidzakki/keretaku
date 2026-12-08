@@ -1,12 +1,15 @@
+import { DesignSystem } from "@/constants/theme";
+import { useAuth } from "@/context/AuthContext";
+import { supabase } from "@/lib/supabase";
 import * as LocalAuthentication from "expo-local-authentication";
+import * as Notifications from "expo-notifications";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import React, { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
   Modal,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -15,9 +18,6 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { DesignSystem } from "@/constants/theme";
-import { supabase } from "@/lib/supabase";
-import { useAuth } from "@/context/AuthContext";
 
 const { colors } = DesignSystem;
 
@@ -28,6 +28,111 @@ interface VABankOption {
   name: string;
   vaNumber: string;
   badge: string;
+}
+
+const bulanIndonesia: Record<string, number> = {
+  Jan: 0,
+  Feb: 1,
+  Mar: 2,
+  Apr: 3,
+  Mei: 4,
+  Jun: 5,
+  Jul: 6,
+  Agu: 7,
+  Sep: 8,
+  Okt: 9,
+  Nov: 10,
+  Des: 11,
+};
+
+function buatTanggalKeberangkatan(tanggal: string, waktu: string): Date | null {
+  let hari: number;
+  let bulan: number;
+  let tahun: number;
+
+  if (tanggal === "Hari ini") {
+    const sekarang = new Date();
+    hari = sekarang.getDate();
+    bulan = sekarang.getMonth();
+    tahun = sekarang.getFullYear();
+  } else {
+    const bagianTanggal = tanggal.match(/(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})/);
+
+    if (!bagianTanggal) return null;
+
+    hari = Number(bagianTanggal[1]);
+    bulan = bulanIndonesia[bagianTanggal[2]];
+    tahun = Number(bagianTanggal[3]);
+
+    if (bulan === undefined) return null;
+  }
+
+  const bagianWaktu = waktu.match(/^(\d{1,2}):(\d{2})$/);
+  if (!bagianWaktu) return null;
+
+  const jam = Number(bagianWaktu[1]);
+  const menit = Number(bagianWaktu[2]);
+
+  const tanggalKeberangkatan = new Date(tahun, bulan, hari, jam, menit);
+
+  if (
+    tanggalKeberangkatan.getDate() !== hari ||
+    tanggalKeberangkatan.getMonth() !== bulan ||
+    tanggalKeberangkatan.getFullYear() !== tahun
+  ) {
+    return null;
+  }
+
+  return tanggalKeberangkatan;
+}
+
+async function jadwalkanPengingatKereta(
+  namaKereta: string,
+  asal: string,
+  tujuan: string,
+  tanggal: string,
+  waktu: string,
+) {
+  const keberangkatan = buatTanggalKeberangkatan(tanggal, waktu);
+
+  if (!keberangkatan) {
+    return null;
+  }
+
+  const waktuPengingat = new Date(keberangkatan.getTime() - 60 * 60 * 1000);
+
+  if (waktuPengingat.getTime() <= Date.now()) {
+    return null;
+  }
+
+  try {
+    await Notifications.setNotificationChannelAsync("default", {
+      name: "Pengingat Keberangkatan",
+      importance: Notifications.AndroidImportance.HIGH,
+    });
+
+    const izin = await Notifications.requestPermissionsAsync();
+
+    if (!izin.granted) {
+      return null;
+    }
+
+    return await Notifications.scheduleNotificationAsync({
+      content: {
+        title: "Pengingat Keberangkatan Kereta",
+        body: `${namaKereta}: perjalanan ${asal} menuju ${tujuan} dimulai satu jam lagi.`,
+        sound: true,
+      },
+      trigger: {
+        type: Notifications.SchedulableTriggerInputTypes.DATE,
+        date: waktuPengingat,
+        channelId: "default",
+      },
+    });
+  } catch (error) {
+    console.error("Gagal menjadwalkan pengingat:", error);
+    return null;
+  }
 }
 
 export default function PembayaranScreen() {
@@ -54,8 +159,11 @@ export default function PembayaranScreen() {
     "ML";
   const tujuanNama = (params.tujuanNama as string) || "";
   const tujuanKota = (params.tujuanKota as string) || "";
-  const asal = (params.asal as string) || `${asalKode} - ${asalNama} (${asalKota})`;
-  const tujuan = (params.tujuan as string) || `${tujuanKode} - ${tujuanNama} (${tujuanKota})`;
+  const asal =
+    (params.asal as string) || `${asalKode} - ${asalNama} (${asalKota})`;
+  const tujuan =
+    (params.tujuan as string) ||
+    `${tujuanKode} - ${tujuanNama} (${tujuanKota})`;
   const tanggal = (params.tanggal as string) || "Hari ini";
   const waktu = (params.waktu as string) || "08:00";
 
@@ -102,7 +210,8 @@ export default function PembayaranScreen() {
   // ==========================================
   // STATE METODE PEMBAYARAN
   // ==========================================
-  const [selectedCategory, setSelectedCategory] = useState<PaymentCategory>("qris");
+  const [selectedCategory, setSelectedCategory] =
+    useState<PaymentCategory>("qris");
   const [selectedBank, setSelectedBank] = useState("BCA");
   const [selectedEwallet, setSelectedEwallet] = useState("GoPay");
   const [selectedRetail, setSelectedRetail] = useState("Indomaret");
@@ -110,13 +219,35 @@ export default function PembayaranScreen() {
 
   // Data Bank Virtual Account
   const bankOptions: VABankOption[] = [
-    { id: "BCA", name: "BCA Virtual Account", vaNumber: "8801908234918231", badge: "Otomatis" },
-    { id: "Mandiri", name: "Mandiri Virtual Account", vaNumber: "8992108234918231", badge: "Otomatis" },
-    { id: "BRI", name: "BRI Virtual Account (BRIVA)", vaNumber: "1284108234918231", badge: "Otomatis" },
-    { id: "BNI", name: "BNI Virtual Account", vaNumber: "9882108234918231", badge: "Otomatis" },
+    {
+      id: "BCA",
+      name: "BCA Virtual Account",
+      vaNumber: "8801908234918231",
+      badge: "Otomatis",
+    },
+    {
+      id: "Mandiri",
+      name: "Mandiri Virtual Account",
+      vaNumber: "8992108234918231",
+      badge: "Otomatis",
+    },
+    {
+      id: "BRI",
+      name: "BRI Virtual Account (BRIVA)",
+      vaNumber: "1284108234918231",
+      badge: "Otomatis",
+    },
+    {
+      id: "BNI",
+      name: "BNI Virtual Account",
+      vaNumber: "9882108234918231",
+      badge: "Otomatis",
+    },
   ];
 
-  const currentVa = bankOptions.find((b) => b.id === selectedBank)?.vaNumber || bankOptions[0].vaNumber;
+  const currentVa =
+    bankOptions.find((b) => b.id === selectedBank)?.vaNumber ||
+    bankOptions[0].vaNumber;
 
   // Handle Salin Text
   const handleCopy = (text: string, label: string) => {
@@ -127,14 +258,17 @@ export default function PembayaranScreen() {
   // ==========================================
   // VERIFIKASI KEAMANAN BIOMETRIK (expo-local-authentication)
   // ==========================================
-  const [isBiometricVerified, setIsBiometricVerified] = useState<boolean>(false);
+  const [isBiometricVerified, setIsBiometricVerified] =
+    useState<boolean>(false);
   const [authMessage, setAuthMessage] = useState<string | null>(null);
   const [isAuthenticating, setIsAuthenticating] = useState<boolean>(false);
   const [supportedAuthTypes, setSupportedAuthTypes] = useState<
     LocalAuthentication.AuthenticationType[]
   >([]);
 
-  const formatAuthTypeLabel = (type: LocalAuthentication.AuthenticationType): string => {
+  const formatAuthTypeLabel = (
+    type: LocalAuthentication.AuthenticationType,
+  ): string => {
     switch (type) {
       case LocalAuthentication.AuthenticationType.FINGERPRINT:
         return "Sidik Jari";
@@ -156,7 +290,7 @@ export default function PembayaranScreen() {
       if (!hasHardware) {
         setIsBiometricVerified(false);
         setAuthMessage(
-          "Perangkat ini tidak mendukung autentikasi biometrik (Sidik Jari / Face ID). Pembayaran memerlukan perangkat dengan sensor biometrik."
+          "Perangkat ini tidak mendukung autentikasi biometrik (Sidik Jari / Face ID). Pembayaran memerlukan perangkat dengan sensor biometrik.",
         );
         return;
       }
@@ -165,12 +299,13 @@ export default function PembayaranScreen() {
       if (!isEnrolled) {
         setIsBiometricVerified(false);
         setAuthMessage(
-          "Belum ada biometrik yang terdaftar di perangkat ini. Silakan daftarkan Sidik Jari atau Face ID pada pengaturan perangkat Anda terlebih dahulu."
+          "Belum ada biometrik yang terdaftar di perangkat ini. Silakan daftarkan Sidik Jari atau Face ID pada pengaturan perangkat Anda terlebih dahulu.",
         );
         return;
       }
 
-      const authTypes = await LocalAuthentication.supportedAuthenticationTypesAsync();
+      const authTypes =
+        await LocalAuthentication.supportedAuthenticationTypesAsync();
       setSupportedAuthTypes(authTypes);
 
       const result: LocalAuthentication.LocalAuthenticationResult =
@@ -194,7 +329,7 @@ export default function PembayaranScreen() {
       setIsBiometricVerified(false);
       setAuthMessage(
         err?.message ||
-          "Terjadi kendala saat mengakses autentikasi biometrik perangkat."
+          "Terjadi kendala saat mengakses autentikasi biometrik perangkat.",
       );
     } finally {
       setIsAuthenticating(false);
@@ -209,7 +344,10 @@ export default function PembayaranScreen() {
 
   const handleSimulatePayment = async () => {
     if (isExpired) {
-      Alert.alert("Kedaluwarsa", "Waktu pembayaran telah habis. Silakan buat pesanan baru.");
+      Alert.alert(
+        "Kedaluwarsa",
+        "Waktu pembayaran telah habis. Silakan buat pesanan baru.",
+      );
       return;
     }
 
@@ -227,8 +365,11 @@ export default function PembayaranScreen() {
         "User belum login atau sesi autentikasi Supabase tidak ditemukan. Silakan login terlebih dahulu untuk menyimpan tiket ke akun Anda.",
         [
           { text: "Batal", style: "cancel" },
-          { text: "Masuk Sekarang", onPress: () => router.push("/login" as any) },
-        ]
+          {
+            text: "Masuk Sekarang",
+            onPress: () => router.push("/login" as any),
+          },
+        ],
       );
       return;
     }
@@ -240,7 +381,7 @@ export default function PembayaranScreen() {
       const isUUID =
         targetScheduleId &&
         /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-          targetScheduleId
+          targetScheduleId,
         );
 
       if (!isUUID) {
@@ -255,7 +396,10 @@ export default function PembayaranScreen() {
         if (firstSchedule?.id) {
           targetScheduleId = firstSchedule.id;
         } else if (schedErr) {
-          console.warn("Gagal mengambil fallback schedule id dari Supabase:", schedErr.message);
+          console.warn(
+            "Gagal mengambil fallback schedule id dari Supabase:",
+            schedErr.message,
+          );
         }
       }
 
@@ -263,7 +407,7 @@ export default function PembayaranScreen() {
       if (!targetScheduleId) {
         Alert.alert(
           "Gagal Memproses Transaksi",
-          "ID Jadwal (schedule_id) tidak valid dan tidak ditemukan jadwal di tabel schedules Supabase. Harap pastikan tabel schedules telah terisi minimal 1 data."
+          "ID Jadwal (schedule_id) tidak valid dan tidak ditemukan jadwal di tabel schedules Supabase. Harap pastikan tabel schedules telah terisi minimal 1 data.",
         );
         setIsProcessing(false);
         return;
@@ -273,7 +417,7 @@ export default function PembayaranScreen() {
       if (!user || !targetScheduleId) {
         Alert.alert(
           "Data Tidak Lengkap",
-          `Gagal melanjutkan: ${!user ? "User tidak terautentikasi. " : ""}${!targetScheduleId ? "Schedule ID tidak ditemukan." : ""}`
+          `Gagal melanjutkan: ${!user ? "User tidak terautentikasi. " : ""}${!targetScheduleId ? "Schedule ID tidak ditemukan." : ""}`,
         );
         setIsProcessing(false);
         return;
@@ -304,17 +448,21 @@ export default function PembayaranScreen() {
         console.error("Gagal simpan booking ke Supabase:", error);
         Alert.alert(
           "Gagal Menyimpan Transaksi",
-          `Terjadi kesalahan pada Supabase:\n\n${error.message || JSON.stringify(error)}`
+          `Terjadi kesalahan pada Supabase:\n\n${error.message || JSON.stringify(error)}`,
         );
         return;
       }
+
+      await jadwalkanPengingatKereta(namaKereta, asal, tujuan, tanggal, waktu);
+
+      setIsSuccessModalVisible(true);
 
       setIsSuccessModalVisible(true);
     } catch (err: any) {
       console.error("Exception saat insert booking:", err);
       Alert.alert(
         "Gagal Menyimpan Transaksi",
-        `Terjadi kendala jaringan atau sistem:\n\n${err.message || String(err)}`
+        `Terjadi kendala jaringan atau sistem:\n\n${err.message || String(err)}`,
       );
     } finally {
       setIsProcessing(false);
@@ -335,10 +483,14 @@ export default function PembayaranScreen() {
           {/* ========================================================
               COUNTDOWN TIMER BANNER
              ======================================================== */}
-          <View style={[styles.timerBanner, isExpired && styles.timerBannerExpired]}>
+          <View
+            style={[styles.timerBanner, isExpired && styles.timerBannerExpired]}
+          >
             <View style={styles.timerLeftCol}>
               <Text style={styles.timerTitle}>
-                {isExpired ? "Waktu Pembayaran Habis!" : "Selesaikan Pembayaran Dalam"}
+                {isExpired
+                  ? "Waktu Pembayaran Habis!"
+                  : "Selesaikan Pembayaran Dalam"}
               </Text>
               <Text style={styles.timerSubtitle}>
                 {isExpired
@@ -346,7 +498,9 @@ export default function PembayaranScreen() {
                   : "Agar tiket Anda tidak otomatis dibatalkan"}
               </Text>
             </View>
-            <View style={[styles.timerBadge, isExpired && styles.timerBadgeExpired]}>
+            <View
+              style={[styles.timerBadge, isExpired && styles.timerBadgeExpired]}
+            >
               <Text style={styles.timerIcon}>{isExpired ? "⚠️" : "⏳"}</Text>
               <Text style={styles.timerValue}>{formatTimer(timeLeft)}</Text>
             </View>
@@ -359,7 +513,9 @@ export default function PembayaranScreen() {
             <View style={styles.billRowHeader}>
               <View>
                 <Text style={styles.billLabel}>Total Pembayaran</Text>
-                <Text style={styles.billAmount}>{formatRupiah(totalHarga)}</Text>
+                <Text style={styles.billAmount}>
+                  {formatRupiah(totalHarga)}
+                </Text>
               </View>
               <View style={styles.pnrContainer}>
                 <Text style={styles.pnrLabel}>KODE BOOKING</Text>
@@ -380,8 +536,9 @@ export default function PembayaranScreen() {
               </Text>
               <View style={styles.summarySeatRow}>
                 <Text style={styles.summarySeatText}>
-                  Gerbong: <Text style={styles.highlightText}>{gerbong}</Text> • Kursi:{" "}
-                  <Text style={styles.highlightText}>{kursi}</Text> ({jumlahTiket} Penumpang)
+                  Gerbong: <Text style={styles.highlightText}>{gerbong}</Text> •
+                  Kursi: <Text style={styles.highlightText}>{kursi}</Text> (
+                  {jumlahTiket} Penumpang)
                 </Text>
               </View>
             </View>
@@ -482,10 +639,14 @@ export default function PembayaranScreen() {
                 <View style={styles.qrisLogoBadge}>
                   <Text style={styles.qrisLogoText}>QRIS</Text>
                 </View>
-                <Text style={styles.gpnText}>GPN • Standar Pembayaran Nasional</Text>
+                <Text style={styles.gpnText}>
+                  GPN • Standar Pembayaran Nasional
+                </Text>
               </View>
 
-              <Text style={styles.qrisMerchantName}>PT KERETAKU INDONESIA (PERSERO)</Text>
+              <Text style={styles.qrisMerchantName}>
+                PT KERETAKU INDONESIA (PERSERO)
+              </Text>
               <Text style={styles.qrisNmid}>NMID: ID10202688192301</Text>
 
               {/* Simulasi Tampilan QR Code */}
@@ -497,17 +658,21 @@ export default function PembayaranScreen() {
                     <View style={styles.qrMiddleDots}>
                       <Text style={styles.qrIconOverlay}>🚆</Text>
                     </View>
-                    <View style={[styles.qrCornerBlock, { alignSelf: "flex-end" }]} />
+                    <View
+                      style={[styles.qrCornerBlock, { alignSelf: "flex-end" }]}
+                    />
                   </View>
-                  <Text style={styles.qrHelperText}>Scan QR ini dengan aplikasi pembayaran apapun</Text>
+                  <Text style={styles.qrHelperText}>
+                    Scan QR ini dengan aplikasi pembayaran apapun
+                  </Text>
                 </View>
               </View>
 
               <View style={styles.paymentGuideBox}>
                 <Text style={styles.guideTitle}>Dapat dibayar dengan:</Text>
                 <Text style={styles.guideText}>
-                  • GoPay, OVO, Dana, ShopeePay, LinkAja{"\n"}
-                  • BCA Mobile, Livin' by Mandiri, BRImo, BNI Mobile, Seabank, Jago, dll.
+                  • GoPay, OVO, Dana, ShopeePay, LinkAja{"\n"}• BCA Mobile,
+                  Livin' by Mandiri, BRImo, BNI Mobile, Seabank, Jago, dll.
                 </Text>
               </View>
             </View>
@@ -518,7 +683,9 @@ export default function PembayaranScreen() {
              ======================================================== */}
           {selectedCategory === "va" && (
             <View style={styles.methodDetailsCard}>
-              <Text style={styles.methodSubheading}>Pilih Bank Penerbit VA:</Text>
+              <Text style={styles.methodSubheading}>
+                Pilih Bank Penerbit VA:
+              </Text>
               <View style={styles.bankGrid}>
                 {bankOptions.map((bank) => {
                   const isSelected = selectedBank === bank.id;
@@ -549,7 +716,9 @@ export default function PembayaranScreen() {
               </View>
 
               <View style={styles.vaDisplayContainer}>
-                <Text style={styles.vaLabel}>Nomor Virtual Account ({selectedBank}):</Text>
+                <Text style={styles.vaLabel}>
+                  Nomor Virtual Account ({selectedBank}):
+                </Text>
                 <View style={styles.vaNumberRow}>
                   <Text style={styles.vaNumberText}>{currentVa}</Text>
                   <TouchableOpacity
@@ -565,12 +734,17 @@ export default function PembayaranScreen() {
               </View>
 
               <View style={styles.paymentGuideBox}>
-                <Text style={styles.guideTitle}>Petunjuk Pembayaran ATM / m-Banking:</Text>
+                <Text style={styles.guideTitle}>
+                  Petunjuk Pembayaran ATM / m-Banking:
+                </Text>
                 <Text style={styles.guideText}>
-                  1. Masuk ke menu Transfer &gt; Virtual Account pada m-Banking Anda.{"\n"}
+                  1. Masuk ke menu Transfer &gt; Virtual Account pada m-Banking
+                  Anda.{"\n"}
                   2. Masukkan nomor VA di atas: {currentVa}.{"\n"}
-                  3. Pastikan nama merchant adalah PT KERETAKU dan total tagihan sesuai.{"\n"}
-                  4. Masukkan PIN transaksi Anda dan pembayaran terverifikasi otomatis.
+                  3. Pastikan nama merchant adalah PT KERETAKU dan total tagihan
+                  sesuai.{"\n"}
+                  4. Masukkan PIN transaksi Anda dan pembayaran terverifikasi
+                  otomatis.
                 </Text>
               </View>
             </View>
@@ -609,7 +783,9 @@ export default function PembayaranScreen() {
               </View>
 
               <View style={styles.phoneInputContainer}>
-                <Text style={styles.inputLabel}>Nomor Handphone Terdaftar ({selectedEwallet}):</Text>
+                <Text style={styles.inputLabel}>
+                  Nomor Handphone Terdaftar ({selectedEwallet}):
+                </Text>
                 <TextInput
                   style={styles.phoneInput}
                   defaultValue="0812-3456-7890"
@@ -621,8 +797,9 @@ export default function PembayaranScreen() {
               <View style={styles.paymentGuideBox}>
                 <Text style={styles.guideTitle}>Panduan Pembayaran:</Text>
                 <Text style={styles.guideText}>
-                  Notifikasi pembayaran akan langsung dikirim ke aplikasi {selectedEwallet} di ponsel Anda.
-                  Buka aplikasi dan konfirmasi pembayaran dalam 15 menit.
+                  Notifikasi pembayaran akan langsung dikirim ke aplikasi{" "}
+                  {selectedEwallet} di ponsel Anda. Buka aplikasi dan konfirmasi
+                  pembayaran dalam 15 menit.
                 </Text>
               </View>
             </View>
@@ -677,7 +854,9 @@ export default function PembayaranScreen() {
               </View>
 
               <View style={styles.paymentGuideBox}>
-                <Text style={styles.guideTitle}>Petunjuk Pembayaran di Kasir:</Text>
+                <Text style={styles.guideTitle}>
+                  Petunjuk Pembayaran di Kasir:
+                </Text>
                 <Text style={styles.guideText}>
                   1. Datangi kasir {selectedRetail} terdekat.{"\n"}
                   2. Sampaikan ingin membayar tiket Keretaku / KAI.{"\n"}
@@ -691,7 +870,9 @@ export default function PembayaranScreen() {
           {/* ========================================================
               KARTU VERIFIKASI KEAMANAN BIOMETRIK (expo-local-authentication)
              ======================================================== */}
-          <Text style={styles.sectionTitle}>VERIFIKASI KEAMANAN PEMBAYARAN</Text>
+          <Text style={styles.sectionTitle}>
+            VERIFIKASI KEAMANAN PEMBAYARAN
+          </Text>
           <View
             style={[
               styles.biometricCard,
@@ -784,7 +965,9 @@ export default function PembayaranScreen() {
         >
           <View style={styles.bottomBarCol}>
             <Text style={styles.bottomTotalLabel}>Total Tagihan:</Text>
-            <Text style={styles.bottomTotalAmount}>{formatRupiah(totalHarga)}</Text>
+            <Text style={styles.bottomTotalAmount}>
+              {formatRupiah(totalHarga)}
+            </Text>
           </View>
 
           <TouchableOpacity
@@ -804,8 +987,8 @@ export default function PembayaranScreen() {
                 {isExpired
                   ? "Waktu Habis"
                   : !isBiometricVerified
-                  ? "Verifikasi Dulu"
-                  : "Bayar Sekarang (Simulasi)"}
+                    ? "Verifikasi Dulu"
+                    : "Bayar Sekarang (Simulasi)"}
               </Text>
             )}
           </TouchableOpacity>
@@ -828,7 +1011,8 @@ export default function PembayaranScreen() {
 
               <Text style={styles.successTitle}>Pembayaran Berhasil!</Text>
               <Text style={styles.successSubtitle}>
-                Transaksi Anda telah lunas dan tiket perjalanan resmi diterbitkan.
+                Transaksi Anda telah lunas dan tiket perjalanan resmi
+                diterbitkan.
               </Text>
 
               <View style={styles.successDetailBox}>
@@ -860,7 +1044,9 @@ export default function PembayaranScreen() {
                 </View>
                 <View style={styles.successRow}>
                   <Text style={styles.successLabel}>Total Bayar:</Text>
-                  <Text style={[styles.successValBold, { color: colors.success }]}>
+                  <Text
+                    style={[styles.successValBold, { color: colors.success }]}
+                  >
                     {formatRupiah(totalHarga)}
                   </Text>
                 </View>
@@ -870,10 +1056,10 @@ export default function PembayaranScreen() {
                     {selectedCategory === "qris"
                       ? "QRIS Dinamis (GPN)"
                       : selectedCategory === "va"
-                      ? `Virtual Account ${selectedBank}`
-                      : selectedCategory === "ewallet"
-                      ? `E-Wallet ${selectedEwallet}`
-                      : `Gerai ${selectedRetail}`}
+                        ? `Virtual Account ${selectedBank}`
+                        : selectedCategory === "ewallet"
+                          ? `E-Wallet ${selectedEwallet}`
+                          : `Gerai ${selectedRetail}`}
                   </Text>
                 </View>
               </View>
@@ -1625,4 +1811,3 @@ const styles = StyleSheet.create({
     lineHeight: 17,
   },
 });
-
