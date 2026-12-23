@@ -1,5 +1,11 @@
 import { DesignSystem } from "@/constants/theme";
 import { useAuth } from "@/context/AuthContext";
+import {
+  cancelDepartureReminder,
+  getAllBookingReminders,
+  getBookingReminderId,
+  scheduleDepartureReminder,
+} from "@/lib/notificationService";
 import { Booking, Schedule, Station, supabase } from "@/lib/supabase";
 import { Stasiun } from "@/types";
 import * as Location from "expo-location";
@@ -264,6 +270,9 @@ export default function HomeScreen() {
   // User Bookings state dari Supabase (public.bookings join schedules)
   const [userBookings, setUserBookings] = useState<Booking[]>([]);
   const [loadingBookings, setLoadingBookings] = useState(false);
+  const [reminderIds, setReminderIds] = useState<Record<string, string>>({});
+  const [schedulingBookingId, setSchedulingBookingId] = useState<string | null>(null);
+  const [highlightedBookingCode, setHighlightedBookingCode] = useState<string | null>(null);
 
   // 1. Mengambil data stasiun dari tabel public.stations di Supabase
   useEffect(() => {
@@ -441,8 +450,81 @@ export default function HomeScreen() {
   useEffect(() => {
     if (activeTab === "tiket" && userId) {
       fetchUserBookings();
+      setReminderIds(getAllBookingReminders());
     }
   }, [activeTab, userId, fetchUserBookings]);
+
+  useEffect(() => {
+    if (typeof params.kodeBooking === "string" && params.kodeBooking.trim().length > 0) {
+      setHighlightedBookingCode(params.kodeBooking.trim());
+      setActiveTab("tiket");
+      router.setParams({ kodeBooking: undefined });
+    }
+  }, [params.kodeBooking]);
+
+  const handleScheduleTicketReminder = async (
+    bookingId: string,
+    trainName: string,
+    bookingCode: string,
+    route: string
+  ) => {
+    setSchedulingBookingId(bookingId);
+    try {
+      const notificationId = await scheduleDepartureReminder(trainName, 20, {
+        bookingId,
+        kodeBooking: bookingCode,
+        route,
+      });
+      if (notificationId) {
+        setReminderIds((prev) => ({ ...prev, [bookingId]: notificationId }));
+        if (Platform.OS === "web" && typeof window !== "undefined") {
+          window.alert(
+            `Pengingat keberangkatan ${trainName} dijadwalkan dalam 20 detik.`
+          );
+        } else {
+          Alert.alert(
+            "Pengingat Dijadwalkan ⏰",
+            `Kereta ${trainName} (${route}) akan diingatkan dalam 20 detik.\nID: ${notificationId.slice(0, 12)}...`
+          );
+        }
+      } else {
+        if (Platform.OS === "web" && typeof window !== "undefined") {
+          window.alert(
+            "Pengingat tidak tersedia di web. Uji pada perangkat Android/iOS."
+          );
+        } else {
+          Alert.alert(
+            "Pengingat Gagal",
+            "Pastikan izin notifikasi telah diaktifkan di perangkat Anda."
+          );
+        }
+      }
+    } finally {
+      setSchedulingBookingId(null);
+    }
+  };
+
+  const handleCancelTicketReminder = async (bookingId: string) => {
+    const activeId = reminderIds[bookingId] || getBookingReminderId(bookingId);
+    if (!activeId) return;
+
+    const ok = await cancelDepartureReminder(activeId);
+    if (ok) {
+      setReminderIds((prev) => {
+        const next = { ...prev };
+        delete next[bookingId];
+        return next;
+      });
+      if (Platform.OS === "web" && typeof window !== "undefined") {
+        window.alert("Pengingat keberangkatan berhasil dibatalkan.");
+      } else {
+        Alert.alert(
+          "Pengingat Dibatalkan",
+          "Pengingat keberangkatan khusus tiket ini telah dibatalkan."
+        );
+      }
+    }
+  };
 
   // 3. Batalkan Tiket (UPDATE status='cancelled' dengan perlindungan RLS)
   const handleBatalkanTiket = (bookingId: string) => {
@@ -461,6 +543,16 @@ export default function HomeScreen() {
             Alert.alert("Gagal Membatalkan", error.message);
           }
         } else {
+          const activeReminderId =
+            reminderIds[bookingId] || getBookingReminderId(bookingId);
+          if (activeReminderId) {
+            await cancelDepartureReminder(activeReminderId);
+            setReminderIds((prev) => {
+              const next = { ...prev };
+              delete next[bookingId];
+              return next;
+            });
+          }
           // Optimistic update agar status tiket langsung berubah di layar
           setUserBookings((prev) =>
             prev.map((b) =>
@@ -967,7 +1059,10 @@ export default function HomeScreen() {
           <TouchableOpacity
             style={styles.notificationBtn}
             activeOpacity={0.75}
-            onPress={() => setHasNotification(!hasNotification)}
+            onPress={() => {
+              setHasNotification(false);
+              router.push("/notifications" as any);
+            }}
             accessibilityRole="button"
             accessibilityLabel="Lonceng Notifikasi"
           >
@@ -1854,6 +1949,49 @@ export default function HomeScreen() {
                 </Text>
               </View>
 
+              {highlightedBookingCode && (
+                <View
+                  style={{
+                    backgroundColor: "#EFF6FF",
+                    borderWidth: 1,
+                    borderColor: "#93C5FD",
+                    borderRadius: 12,
+                    paddingVertical: 10,
+                    paddingHorizontal: 12,
+                    marginBottom: 12,
+                    flexDirection: "row",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: 8,
+                  }}
+                >
+                  <Text
+                    style={{
+                      flex: 1,
+                      fontSize: 12,
+                      fontWeight: "700",
+                      color: colors.primary,
+                    }}
+                  >
+                    🔔 Dibuka dari notifikasi (Kode: {highlightedBookingCode})
+                  </Text>
+                  <TouchableOpacity
+                    onPress={() => setHighlightedBookingCode(null)}
+                    activeOpacity={0.7}
+                  >
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        fontWeight: "800",
+                        color: colors.primary,
+                      }}
+                    >
+                      ✕
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+
               {!user ? (
                 <View
                   style={[
@@ -2154,37 +2292,113 @@ export default function HomeScreen() {
                           ]}
                         />
 
-                        {/* Tombol Aksi CRUD Tiket */}
-                        <View
-                          style={{
-                            flexDirection: "row",
-                            justifyContent: "flex-end",
-                          }}
-                        >
-                          {!isCancelled ? (
-                            <TouchableOpacity
+                        {/* Tombol Aksi CRUD Tiket & Pengingat Notifikasi */}
+                        {!isCancelled && (() => {
+                          const pnrCode = `KTK-${bk.id.slice(0, 8).toUpperCase()}`;
+                          const activeReminderId =
+                            reminderIds[bk.id] || getBookingReminderId(bk.id);
+                          return (
+                            <View
                               style={{
-                                paddingVertical: 8,
-                                paddingHorizontal: 14,
-                                backgroundColor: "#FEE2E2",
-                                borderRadius: 8,
-                                borderWidth: 1,
-                                borderColor: "#FCA5A5",
+                                flexDirection: "row",
+                                justifyContent: "space-between",
+                                alignItems: "center",
+                                flexWrap: "wrap",
+                                gap: 8,
                               }}
-                              onPress={() => handleBatalkanTiket(bk.id)}
-                              activeOpacity={0.8}
                             >
-                              <Text
+                              {!activeReminderId ? (
+                                <TouchableOpacity
+                                  style={{
+                                    paddingVertical: 8,
+                                    paddingHorizontal: 12,
+                                    backgroundColor: colors.lightBlue,
+                                    borderRadius: 8,
+                                    borderWidth: 1,
+                                    borderColor: "#93C5FD",
+                                    opacity: schedulingBookingId === bk.id ? 0.6 : 1,
+                                  }}
+                                  disabled={schedulingBookingId === bk.id}
+                                  onPress={() =>
+                                    handleScheduleTicketReminder(
+                                      bk.id,
+                                      displayTrainName,
+                                      pnrCode,
+                                      displayRoute
+                                    )
+                                  }
+                                  activeOpacity={0.8}
+                                >
+                                  <Text
+                                    style={{
+                                      fontSize: 12,
+                                      fontWeight: "700",
+                                      color: colors.primary,
+                                    }}
+                                  >
+                                    {schedulingBookingId === bk.id
+                                      ? "Menjadwalkan..."
+                                      : "⏰ Pengingat (20 dtk)"}
+                                  </Text>
+                                </TouchableOpacity>
+                              ) : (
+                                <TouchableOpacity
+                                  style={{
+                                    paddingVertical: 8,
+                                    paddingHorizontal: 12,
+                                    backgroundColor: "#FFFBEB",
+                                    borderRadius: 8,
+                                    borderWidth: 1,
+                                    borderColor: "#FDE68A",
+                                  }}
+                                  onPress={() => handleCancelTicketReminder(bk.id)}
+                                  activeOpacity={0.8}
+                                >
+                                  <Text
+                                    style={{
+                                      fontSize: 12,
+                                      fontWeight: "700",
+                                      color: "#B45309",
+                                    }}
+                                  >
+                                    🔕 Batalkan Pengingat ({activeReminderId.slice(0, 6)})
+                                  </Text>
+                                </TouchableOpacity>
+                              )}
+
+                              <TouchableOpacity
                                 style={{
-                                  fontSize: 12,
-                                  fontWeight: "700",
-                                  color: "#DC2626",
+                                  paddingVertical: 8,
+                                  paddingHorizontal: 14,
+                                  backgroundColor: "#FEE2E2",
+                                  borderRadius: 8,
+                                  borderWidth: 1,
+                                  borderColor: "#FCA5A5",
                                 }}
+                                onPress={() => handleBatalkanTiket(bk.id)}
+                                activeOpacity={0.8}
                               >
-                                Batalkan Tiket (UPDATE)
-                              </Text>
-                            </TouchableOpacity>
-                          ) : (
+                                <Text
+                                  style={{
+                                    fontSize: 12,
+                                    fontWeight: "700",
+                                    color: "#DC2626",
+                                  }}
+                                >
+                                  Batalkan Tiket (UPDATE)
+                                </Text>
+                              </TouchableOpacity>
+                            </View>
+                          );
+                        })()}
+
+                        {isCancelled && (
+                          <View
+                            style={{
+                              flexDirection: "row",
+                              justifyContent: "flex-end",
+                            }}
+                          >
                             <TouchableOpacity
                               style={{
                                 paddingVertical: 8,
@@ -2207,8 +2421,8 @@ export default function HomeScreen() {
                                 Hapus Riwayat (DELETE)
                               </Text>
                             </TouchableOpacity>
-                          )}
-                        </View>
+                          </View>
+                        )}
                       </View>
                     );
                   })}
@@ -2496,6 +2710,32 @@ export default function HomeScreen() {
                   { backgroundColor: theme.card, borderColor: theme.border },
                 ]}
               >
+                <TouchableOpacity
+                  style={[
+                    styles.accountMenuItem,
+                    { borderBottomColor: theme.border },
+                  ]}
+                  onPress={() => router.push("/notifications" as any)}
+                  activeOpacity={0.75}
+                >
+                  <Text
+                    style={[
+                      styles.accountMenuText,
+                      { color: colors.primary, fontWeight: "700" },
+                    ]}
+                  >
+                    🔔 Pengaturan Notifikasi & Push Token
+                  </Text>
+                  <Text
+                    style={[
+                      styles.accountMenuChevron,
+                      { color: colors.primary },
+                    ]}
+                  >
+                    ›
+                  </Text>
+                </TouchableOpacity>
+
                 {[
                   "Daftar Penumpang Tersimpan",
                   "Riwayat Transaksi",

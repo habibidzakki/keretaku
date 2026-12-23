@@ -123,6 +123,18 @@ export default function ProfileScreen() {
             </TouchableOpacity>
             <View style={styles.rowDivider} />
 
+            <TouchableOpacity
+              style={styles.menuItem}
+              activeOpacity={0.7}
+              onPress={() => router.push("/notifications" as any)}
+            >
+              <Text style={[styles.menuText, { color: colors.primary }]}>
+                🔔 Pengaturan Notifikasi & Push Token
+              </Text>
+              <Text style={[styles.menuChevron, { color: colors.primary }]}>›</Text>
+            </TouchableOpacity>
+            <View style={styles.rowDivider} />
+
             <TouchableOpacity style={styles.menuItem} activeOpacity={0.7}>
               <Text style={styles.menuText}>Pusat Bantuan & Kebijakan Privasi</Text>
               <Text style={styles.menuChevron}>›</Text>

@@ -16,6 +16,11 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { DesignSystem } from "@/constants/theme";
+import {
+  cancelDepartureReminder,
+  scheduleDepartureReminder,
+  sendBookingSuccessNotification,
+} from "@/lib/notificationService";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/context/AuthContext";
 
@@ -206,6 +211,46 @@ export default function PembayaranScreen() {
   // ==========================================
   const [isProcessing, setIsProcessing] = useState(false);
   const [isSuccessModalVisible, setIsSuccessModalVisible] = useState(false);
+  const [insertedBookingId, setInsertedBookingId] = useState<string | null>(null);
+  const [reminderNotificationId, setReminderNotificationId] = useState<string | null>(null);
+  const [isSchedulingReminder, setIsSchedulingReminder] = useState(false);
+
+  const handleScheduleModalReminder = async () => {
+    setIsSchedulingReminder(true);
+    try {
+      const id = await scheduleDepartureReminder(namaKereta, 20, {
+        bookingId: insertedBookingId || undefined,
+        kodeBooking,
+        route: `${asalKode} ➔ ${tujuanKode}`,
+      });
+      if (id) {
+        setReminderNotificationId(id);
+        Alert.alert(
+          "Pengingat Dijadwalkan ⏰",
+          `Pengingat keberangkatan ${namaKereta} akan muncul dalam 20 detik.\nID: ${id.slice(0, 12)}...`
+        );
+      } else {
+        Alert.alert(
+          "Pengingat Tidak Tersedia",
+          "Pastikan izin notifikasi aktif pada perangkat Android/iOS."
+        );
+      }
+    } finally {
+      setIsSchedulingReminder(false);
+    }
+  };
+
+  const handleCancelModalReminder = async () => {
+    if (!reminderNotificationId) return;
+    const cancelled = await cancelDepartureReminder(reminderNotificationId);
+    if (cancelled) {
+      setReminderNotificationId(null);
+      Alert.alert(
+        "Pengingat Dibatalkan",
+        "Pengingat keberangkatan untuk tiket ini telah dibatalkan."
+      );
+    }
+  };
 
   const handleSimulatePayment = async () => {
     if (isExpired) {
@@ -308,6 +353,12 @@ export default function PembayaranScreen() {
         );
         return;
       }
+
+      const createdId =
+        Array.isArray(data) && data[0]?.id ? String(data[0].id) : null;
+      setInsertedBookingId(createdId);
+
+      void sendBookingSuccessNotification(namaKereta, kodeBooking);
 
       setIsSuccessModalVisible(true);
     } catch (err: any) {
@@ -876,6 +927,41 @@ export default function PembayaranScreen() {
                       : `Gerai ${selectedRetail}`}
                   </Text>
                 </View>
+              </View>
+
+              <View style={styles.modalReminderBox}>
+                {!reminderNotificationId ? (
+                  <TouchableOpacity
+                    style={[
+                      styles.modalReminderBtn,
+                      isSchedulingReminder && { opacity: 0.7 },
+                    ]}
+                    onPress={handleScheduleModalReminder}
+                    disabled={isSchedulingReminder}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={styles.modalReminderBtnText}>
+                      {isSchedulingReminder
+                        ? "Menjadwalkan..."
+                        : "⏰ Pengingat Keberangkatan (20 dtk)"}
+                    </Text>
+                  </TouchableOpacity>
+                ) : (
+                  <View style={styles.modalReminderActiveRow}>
+                    <Text style={styles.modalReminderActiveText}>
+                      ⏰ Pengingat aktif ({reminderNotificationId.slice(0, 8)}...)
+                    </Text>
+                    <TouchableOpacity
+                      style={styles.modalReminderCancelBtn}
+                      onPress={handleCancelModalReminder}
+                      activeOpacity={0.8}
+                    >
+                      <Text style={styles.modalReminderCancelText}>
+                        Batalkan
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
               </View>
 
               <TouchableOpacity
@@ -1623,6 +1709,55 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     color: "#B91C1C",
     lineHeight: 17,
+  },
+  modalReminderBox: {
+    width: "100%",
+    marginBottom: 12,
+  },
+  modalReminderBtn: {
+    backgroundColor: colors.lightBlue,
+    borderWidth: 1,
+    borderColor: "#93C5FD",
+    paddingVertical: 11,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    alignItems: "center",
+  },
+  modalReminderBtnText: {
+    color: colors.primary,
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  modalReminderActiveRow: {
+    backgroundColor: "#FFFBEB",
+    borderWidth: 1,
+    borderColor: "#FDE68A",
+    borderRadius: 12,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  modalReminderActiveText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#B45309",
+  },
+  modalReminderCancelBtn: {
+    backgroundColor: "#FEE2E2",
+    borderWidth: 1,
+    borderColor: "#FCA5A5",
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+  },
+  modalReminderCancelText: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: "#DC2626",
   },
 });
 

@@ -2,6 +2,7 @@ import { DesignSystem } from "@/constants/theme";
 import { useAuth } from "@/context/AuthContext";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
+import * as DocumentPicker from "expo-document-picker";
 import {
   ActivityIndicator,
   Alert,
@@ -23,7 +24,12 @@ export default function DetailTiket() {
   const { user } = useAuth();
 
   const [isProcessingPayment, setIsProcessingPayment] = useState(false);
+  const [selectedDocument, setSelectedDocument] =
+    useState<DocumentPicker.DocumentPickerAsset | null>(null);
+  const [documentMessage, setDocumentMessage] = useState<string | null>(null);
+  const [isPickingDocument, setIsPickingDocument] = useState<boolean>(false);
 
+  
   const asalKode =
     (params.asalKode as string) ||
     (params.asal as string)?.split("-")[0]?.trim() ||
@@ -40,7 +46,8 @@ export default function DetailTiket() {
   const ruteAsalDisplay =
     (params.asal as string) || `${asalKode} - ${asalNama} (${asalKota})`;
   const ruteTujuanDisplay =
-    (params.tujuan as string) || `${tujuanKode} - ${tujuanNama} (${tujuanKota})`;
+    (params.tujuan as string) ||
+    `${tujuanKode} - ${tujuanNama} (${tujuanKota})`;
 
   const hargaPerTiket = Number(params.harga) || 0;
   const jumlahTiket = Number(params.jumlah) || 1;
@@ -77,6 +84,45 @@ export default function DetailTiket() {
     }).format(angka);
   };
 
+  const formatFileSize = (bytes?: number) => {
+    if (bytes === undefined || bytes === null) return "Tidak diketahui";
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  };
+
+  const handlePickDocument = async () => {
+    setDocumentMessage(null);
+    setIsPickingDocument(true);
+
+    try {
+      const result: DocumentPicker.DocumentPickerResult =
+        await DocumentPicker.getDocumentAsync({
+          type: ["application/pdf", "image/*"],
+          copyToCacheDirectory: true,
+        });
+
+      if (result.canceled || !result.assets || result.assets.length === 0) {
+        setDocumentMessage("Pemilihan dokumen dibcancel ya.");
+        return;
+      }
+
+      setSelectedDocument(result.assets[0]);
+      setDocumentMessage(null);
+    } catch (err: any) {
+      setDocumentMessage(
+        err?.message || "Gagal memilih dokumen ini lur.",
+      );
+    } finally {
+      setIsPickingDocument(false);
+    }
+  };
+
+  const handleRemoveDocument = () => {
+    setSelectedDocument(null);
+    setDocumentMessage(null);
+  };
+
   // Fungsi menghitung waktu tiba berdasarkan durasi perjalanan
   const hitungWaktuTiba = (waktuBerangkat?: string, durasiJam?: number) => {
     if (!waktuBerangkat) return "";
@@ -107,7 +153,7 @@ export default function DetailTiket() {
             text: "Masuk Sekarang",
             onPress: () => router.push("/login" as any),
           },
-        ]
+        ],
       );
       return;
     }
@@ -193,9 +239,7 @@ export default function DetailTiket() {
                   <Text style={styles.timelineTime}>
                     {params.waktu || "08:00"} WIB
                   </Text>
-                  <Text style={styles.timelineStation}>
-                    {ruteAsalDisplay}
-                  </Text>
+                  <Text style={styles.timelineStation}>{ruteAsalDisplay}</Text>
                   <Text style={styles.timelineDate}>
                     {params.tanggal || "Keberangkatan"}
                   </Text>
@@ -285,6 +329,88 @@ export default function DetailTiket() {
                   ? "✓ Kursi telah dipilih secara manual oleh Anda"
                   : "* Kursi dipilih otomatis oleh sistem. Klik 'Ubah Kursi' untuk memilih sendiri."}
               </Text>
+            </View>
+
+            <View style={styles.cardDivider} />
+
+            <View style={styles.documentSection}>
+              <Text style={styles.sectionHeading}>
+                Dokumen Pendukung Penumpang
+              </Text>
+              <Text style={styles.documentHelperText}>
+                Unggah berkas identitas atau surat keterangan pendukung (PDF /
+                Gambar).
+              </Text>
+
+              <TouchableOpacity
+                style={[
+                  styles.pickDocumentButton,
+                  isPickingDocument && styles.pickDocumentButtonDisabled,
+                ]}
+                onPress={handlePickDocument}
+                disabled={isPickingDocument}
+                activeOpacity={0.8}
+                accessibilityRole="button"
+                accessibilityLabel="Pilih Dokumen Pendukung (PDF / Gambar)"
+              >
+                {isPickingDocument ? (
+                  <View style={styles.pickDocumentLoadingRow}>
+                    <ActivityIndicator
+                      size="small"
+                      color={colors.primary}
+                      style={{ marginRight: 8 }}
+                    />
+                    <Text style={styles.pickDocumentButtonText}>
+                      Membuka Penyimpanan...
+                    </Text>
+                  </View>
+                ) : (
+                  <Text style={styles.pickDocumentButtonText}>
+                    📄 Pilih Dokumen Pendukung (PDF / Gambar)
+                  </Text>
+                )}
+              </TouchableOpacity>
+
+              {selectedDocument && (
+                <View style={styles.documentCard}>
+                  <View style={styles.documentInfoHeader}>
+                    <Text style={styles.documentFileName} numberOfLines={2}>
+                      {selectedDocument.name}
+                    </Text>
+                    <TouchableOpacity
+                      style={styles.removeDocumentButton}
+                      onPress={handleRemoveDocument}
+                      activeOpacity={0.75}
+                      accessibilityRole="button"
+                      accessibilityLabel="Hapus Dokumen Terpilih"
+                    >
+                      <Text style={styles.removeDocumentButtonText}>Hapus</Text>
+                    </TouchableOpacity>
+                  </View>
+
+                  <View style={styles.documentMetaRow}>
+                    <Text style={styles.documentMetaLabel}>Tipe File:</Text>
+                    <Text style={styles.documentMetaValue}>
+                      {selectedDocument.mimeType ?? "Tidak diketahui"}
+                    </Text>
+                  </View>
+
+                  <View style={styles.documentMetaRow}>
+                    <Text style={styles.documentMetaLabel}>Ukuran:</Text>
+                    <Text style={styles.documentMetaValue}>
+                      {formatFileSize(selectedDocument.size)}
+                    </Text>
+                  </View>
+                </View>
+              )}
+
+              {documentMessage && (
+                <View style={styles.documentMessageBox}>
+                  <Text style={styles.documentMessageText}>
+                    ℹ️ {documentMessage}
+                  </Text>
+                </View>
+              )}
             </View>
 
             <View style={styles.cardDivider} />
@@ -667,5 +793,98 @@ const styles = StyleSheet.create({
     color: colors.primary,
     fontWeight: "700",
     fontSize: 14,
+  },
+  documentSection: {},
+  documentHelperText: {
+    fontSize: 12,
+    color: colors.textSecondary,
+    marginBottom: 10,
+    lineHeight: 17,
+  },
+  pickDocumentButton: {
+    backgroundColor: colors.lightBlue,
+    borderWidth: 1,
+    borderColor: "#93C5FD",
+    borderRadius: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  pickDocumentButtonDisabled: {
+    opacity: 0.7,
+  },
+  pickDocumentLoadingRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  pickDocumentButtonText: {
+    color: colors.primary,
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  documentCard: {
+    marginTop: 12,
+    backgroundColor: "#F8FAFC",
+    borderWidth: 1,
+    borderColor: "#CBD5E1",
+    borderRadius: 12,
+    padding: 12,
+    gap: 6,
+  },
+  documentInfoHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+    marginBottom: 4,
+  },
+  documentFileName: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: "700",
+    color: colors.textPrimary,
+  },
+  removeDocumentButton: {
+    backgroundColor: "#FEE2E2",
+    borderWidth: 1,
+    borderColor: "#FECACA",
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  removeDocumentButtonText: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: "#B91C1C",
+  },
+  documentMetaRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  documentMetaLabel: {
+    fontSize: 12,
+    color: colors.textSecondary,
+  },
+  documentMetaValue: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: colors.textPrimary,
+  },
+  documentMessageBox: {
+    marginTop: 10,
+    backgroundColor: "#FFFBEB",
+    borderWidth: 1,
+    borderColor: "#FDE68A",
+    borderRadius: 10,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+  },
+  documentMessageText: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#B45309",
   },
 });
