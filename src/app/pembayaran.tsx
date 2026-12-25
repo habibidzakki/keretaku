@@ -1,6 +1,7 @@
 import { DesignSystem } from "@/constants/theme";
 import { useAuth } from "@/context/AuthContext";
 import { supabase } from "@/lib/supabase";
+import * as Clipboard from "expo-clipboard";
 import * as LocalAuthentication from "expo-local-authentication";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
@@ -236,9 +237,21 @@ export default function PembayaranScreen() {
     bankOptions[0].vaNumber;
 
   // Handle Salin Text
-  const handleCopy = (text: string, label: string) => {
-    setCopiedText(label);
-    setTimeout(() => setCopiedText(null), 2000);
+  const handleCopy = async (text: string, label: string) => {
+    try {
+      await Clipboard.setStringAsync(text);
+      setCopiedText(label);
+      setTimeout(() => setCopiedText(null), 2000);
+    } catch {
+      if (Platform.OS === "web" && typeof window !== "undefined") {
+        window.alert(`Gagal menyalin ${label}. Salin manual: ${text}`);
+      } else {
+        Alert.alert(
+          `Gagal Menyalin ${label}`,
+          `Silakan salin secara manual: ${text}`,
+        );
+      }
+    }
   };
 
   // ==========================================

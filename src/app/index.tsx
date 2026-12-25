@@ -230,10 +230,13 @@ export default function HomeScreen() {
   const activeTabRef = useRef(activeTab);
   activeTabRef.current = activeTab;
 
-  // Sinkronisasi perpindahan tab dari navigasi params (?tab=tiket atau ?tab=akun)
+  // Sinkronisasi perpindahan tab dari navigasi params (?tab=tiket, ?tab=bantuan, atau ?tab=akun)
   useEffect(() => {
     if (params.tab === "tiket") {
       setActiveTab("tiket");
+      router.setParams({ tab: undefined });
+    } else if (params.tab === "bantuan") {
+      setActiveTab("bantuan");
       router.setParams({ tab: undefined });
     } else if (params.tab === "akun") {
       setActiveTab("akun");
@@ -1024,6 +1027,13 @@ export default function HomeScreen() {
   // Navigasi ke Detail
   const handlePesanTiket = (item: TrainItem) => {
     if (!user) {
+      if (Platform.OS === "web" && typeof window !== "undefined") {
+        const goLogin = window.confirm(
+          "Perlu Masuk Akun\nSilakan masuk ke akun Keretaku Anda terlebih dahulu untuk memesan tiket kereta.",
+        );
+        if (goLogin) router.push("/login" as any);
+        return;
+      }
       Alert.alert(
         "Perlu Masuk Akun 🔐",
         "Silakan masuk ke akun Keretaku Anda terlebih dahulu untuk memesan tiket kereta.",
@@ -3070,10 +3080,46 @@ export default function HomeScreen() {
                 </TouchableOpacity>
 
                 {[
-                  "Daftar Penumpang Tersimpan",
-                  "Riwayat Transaksi",
-                  "Pengaturan Bahasa",
-                  "Tentang Aplikasi Keretaku",
+                  {
+                    label: "Daftar Penumpang Tersimpan",
+                    onPress: () => {
+                      const info = user
+                        ? `Penumpang utama: ${user.user_metadata?.full_name || user.email?.split("@")[0] || "Pengguna Keretaku"} (${user.email}).`
+                        : "Silakan masuk ke akun terlebih dahulu untuk melihat daftar penumpang tersimpan.";
+                      if (Platform.OS === "web" && typeof window !== "undefined") {
+                        window.alert(`Daftar Penumpang Tersimpan\n${info}`);
+                      } else {
+                        Alert.alert("Daftar Penumpang Tersimpan", info);
+                      }
+                    },
+                  },
+                  {
+                    label: "Riwayat Transaksi",
+                    onPress: () => setActiveTab("tiket"),
+                  },
+                  {
+                    label: "Pengaturan Bahasa",
+                    onPress: () => {
+                      const msg = "Bahasa aktif saat ini: Bahasa Indonesia (ID).";
+                      if (Platform.OS === "web" && typeof window !== "undefined") {
+                        window.alert(`Pengaturan Bahasa\n${msg}`);
+                      } else {
+                        Alert.alert("Pengaturan Bahasa", msg);
+                      }
+                    },
+                  },
+                  {
+                    label: "Tentang Aplikasi Keretaku",
+                    onPress: () => {
+                      const msg =
+                        "Keretaku v1.0.0\nAplikasi pemesanan tiket kereta api berbasis Expo SDK 58, React Native, TypeScript, dan Supabase.";
+                      if (Platform.OS === "web" && typeof window !== "undefined") {
+                        window.alert(`Tentang Aplikasi Keretaku\n${msg}`);
+                      } else {
+                        Alert.alert("Tentang Aplikasi Keretaku", msg);
+                      }
+                    },
+                  },
                 ].map((menu, i) => (
                   <TouchableOpacity
                     key={i}
@@ -3081,6 +3127,8 @@ export default function HomeScreen() {
                       styles.accountMenuItem,
                       { borderBottomColor: theme.border },
                     ]}
+                    onPress={menu.onPress}
+                    activeOpacity={0.75}
                   >
                     <Text
                       style={[
@@ -3088,7 +3136,7 @@ export default function HomeScreen() {
                         { color: theme.textPrimary },
                       ]}
                     >
-                      {menu}
+                      {menu.label}
                     </Text>
                     <Text
                       style={[

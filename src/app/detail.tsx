@@ -103,7 +103,7 @@ export default function DetailTiket() {
         });
 
       if (result.canceled || !result.assets || result.assets.length === 0) {
-        setDocumentMessage("Pemilihan dokumen dibcancel ya.");
+        setDocumentMessage("Pemilihan dokumen dibatalkan.");
         return;
       }
 
@@ -111,7 +111,7 @@ export default function DetailTiket() {
       setDocumentMessage(null);
     } catch (err: any) {
       setDocumentMessage(
-        err?.message || "Gagal memilih dokumen ini lur.",
+        err?.message || "Gagal memilih dokumen pendukung. Silakan coba lagi.",
       );
     } finally {
       setIsPickingDocument(false);
@@ -144,6 +144,13 @@ export default function DetailTiket() {
 
   const handleLanjutkanPembayaran = () => {
     if (!user) {
+      if (Platform.OS === "web" && typeof window !== "undefined") {
+        const goLogin = window.confirm(
+          "Perlu Masuk Akun\nSilakan masuk ke akun Keretaku Anda terlebih dahulu untuk melanjutkan proses pembayaran.",
+        );
+        if (goLogin) router.push("/login" as any);
+        return;
+      }
       Alert.alert(
         "Perlu Masuk Akun 🔐",
         "Silakan masuk ke akun Keretaku Anda terlebih dahulu untuk melanjutkan proses pembayaran.",

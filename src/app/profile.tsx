@@ -21,15 +21,25 @@ export default function ProfileScreen() {
   const { user, signOut } = useAuth();
 
   const handleLogout = () => {
+    const executeLogout = async () => {
+      await signOut();
+      router.replace("/");
+    };
+
+    if (Platform.OS === "web" && typeof window !== "undefined") {
+      const confirmed = window.confirm(
+        "Keluar dari Akun\nApakah Anda yakin ingin keluar?",
+      );
+      if (confirmed) void executeLogout();
+      return;
+    }
+
     Alert.alert("Keluar dari Akun", "Apakah Anda yakin ingin keluar?", [
       { text: "Batal", style: "cancel" },
       {
         text: "Keluar",
         style: "destructive",
-        onPress: async () => {
-          await signOut();
-          router.replace("/");
-        },
+        onPress: executeLogout,
       },
     ]);
   };
@@ -86,7 +96,7 @@ export default function ProfileScreen() {
             
             <View style={styles.infoRow}>
               <Text style={styles.infoLabel}>Nama Lengkap</Text>
-              <Text style={styles.infoValue}>Budi Santoso</Text>
+              <Text style={styles.infoValue}>{displayName}</Text>
             </View>
             <View style={styles.rowDivider} />
 
@@ -111,13 +121,30 @@ export default function ProfileScreen() {
           <View style={styles.menuCard}>
             <Text style={styles.sectionTitle}>Akun & Preferensi</Text>
             
-            <TouchableOpacity style={styles.menuItem} activeOpacity={0.7}>
+            <TouchableOpacity
+              style={styles.menuItem}
+              activeOpacity={0.7}
+              onPress={() =>
+                router.replace({ pathname: "/", params: { tab: "tiket" } })
+              }
+            >
               <Text style={styles.menuText}>Riwayat Pemesanan Tiket</Text>
               <Text style={styles.menuChevron}>›</Text>
             </TouchableOpacity>
             <View style={styles.rowDivider} />
 
-            <TouchableOpacity style={styles.menuItem} activeOpacity={0.7}>
+            <TouchableOpacity
+              style={styles.menuItem}
+              activeOpacity={0.7}
+              onPress={() => {
+                const msg = `Penumpang utama: ${displayName} (${displayEmail}).`;
+                if (Platform.OS === "web" && typeof window !== "undefined") {
+                  window.alert(`Daftar Penumpang Tersimpan\n${msg}`);
+                } else {
+                  Alert.alert("Daftar Penumpang Tersimpan", msg);
+                }
+              }}
+            >
               <Text style={styles.menuText}>Daftar Penumpang Tersimpan</Text>
               <Text style={styles.menuChevron}>›</Text>
             </TouchableOpacity>
@@ -135,7 +162,13 @@ export default function ProfileScreen() {
             </TouchableOpacity>
             <View style={styles.rowDivider} />
 
-            <TouchableOpacity style={styles.menuItem} activeOpacity={0.7}>
+            <TouchableOpacity
+              style={styles.menuItem}
+              activeOpacity={0.7}
+              onPress={() =>
+                router.replace({ pathname: "/", params: { tab: "bantuan" } })
+              }
+            >
               <Text style={styles.menuText}>Pusat Bantuan & Kebijakan Privasi</Text>
               <Text style={styles.menuChevron}>›</Text>
             </TouchableOpacity>

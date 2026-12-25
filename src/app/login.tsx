@@ -49,39 +49,86 @@ export default function LoginScreen() {
       if (mode === "signin") {
         const { error } = await signIn(cleanEmail, password);
         if (error) {
-          Alert.alert("Gagal Masuk", error.message || "Email atau kata sandi salah.");
+          if (Platform.OS === "web" && typeof window !== "undefined") {
+            window.alert(
+              `Gagal Masuk\n${error.message || "Email atau kata sandi salah."}`,
+            );
+          } else {
+            Alert.alert(
+              "Gagal Masuk",
+              error.message || "Email atau kata sandi salah.",
+            );
+          }
         } else {
-          Alert.alert("Berhasil Masuk! 🎉", "Selamat datang kembali di Keretaku.", [
-            {
-              text: "Lanjutkan",
-              onPress: () => router.replace("/"),
-            },
-          ]);
+          if (Platform.OS === "web" && typeof window !== "undefined") {
+            window.alert(
+              "Berhasil Masuk! 🎉\nSelamat datang kembali di Keretaku.",
+            );
+            router.replace("/");
+          } else {
+            Alert.alert(
+              "Berhasil Masuk! 🎉",
+              "Selamat datang kembali di Keretaku.",
+              [
+                {
+                  text: "Lanjutkan",
+                  onPress: () => router.replace("/"),
+                },
+              ],
+            );
+          }
         }
       } else {
         const { data, error } = await signUp(cleanEmail, password, cleanFullName);
         if (error) {
-          Alert.alert("Gagal Mendaftar", error.message || "Pendaftaran tidak dapat diproses.");
+          if (Platform.OS === "web" && typeof window !== "undefined") {
+            window.alert(
+              `Gagal Mendaftar\n${error.message || "Pendaftaran tidak dapat diproses."}`,
+            );
+          } else {
+            Alert.alert(
+              "Gagal Mendaftar",
+              error.message || "Pendaftaran tidak dapat diproses.",
+            );
+          }
         } else {
           const hasSession = !!data?.session;
           if (hasSession) {
-            Alert.alert("Pendaftaran Berhasil! 🎉", "Akun Anda telah aktif dan siap digunakan.", [
-              {
-                text: "Masuk ke Aplikasi",
-                onPress: () => router.replace("/"),
-              },
-            ]);
+            if (Platform.OS === "web" && typeof window !== "undefined") {
+              window.alert(
+                "Pendaftaran Berhasil! 🎉\nAkun Anda telah aktif dan siap digunakan.",
+              );
+              router.replace("/");
+            } else {
+              Alert.alert(
+                "Pendaftaran Berhasil! 🎉",
+                "Akun Anda telah aktif dan siap digunakan.",
+                [
+                  {
+                    text: "Masuk ke Aplikasi",
+                    onPress: () => router.replace("/"),
+                  },
+                ],
+              );
+            }
           } else {
-            Alert.alert(
-              "Pendaftaran Terkirim! ✉️",
-              "Tautan verifikasi telah dikirim ke email Anda. Silakan verifikasi email lalu masuk.",
-              [
-                {
-                  text: "Mengerti",
-                  onPress: () => setMode("signin"),
-                },
-              ]
-            );
+            if (Platform.OS === "web" && typeof window !== "undefined") {
+              window.alert(
+                "Pendaftaran Terkirim! ✉️\nTautan verifikasi telah dikirim ke email Anda. Silakan verifikasi email lalu masuk.",
+              );
+              setMode("signin");
+            } else {
+              Alert.alert(
+                "Pendaftaran Terkirim! ✉️",
+                "Tautan verifikasi telah dikirim ke email Anda. Silakan verifikasi email lalu masuk.",
+                [
+                  {
+                    text: "Mengerti",
+                    onPress: () => setMode("signin"),
+                  },
+                ],
+              );
+            }
           }
         }
       }
