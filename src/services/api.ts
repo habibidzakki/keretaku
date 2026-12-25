@@ -101,7 +101,17 @@ export const fetchCuacaKota = (kota: string): Promise<WeatherData> => {
       .replace(/\s*\([^)]*\)/g, "")
       .trim();
 
-    const API_KEY = "bd5e378503939ddaee76f12ad7a97608";
+    const API_KEY = process.env.EXPO_PUBLIC_OPENWEATHER_API_KEY || "";
+    if (!API_KEY) {
+      return resolve({
+        kota: cleanCity,
+        temp: 29,
+        kondisi: "Cerah Berawan",
+        deskripsi: "Prakiraan cuaca offline (API key belum diset di .env)",
+        kelembaban: 72,
+        icon: "⛅",
+      });
+    }
     const url = `https://api.openweathermap.org/data/2.5/weather?q=${encodeURIComponent(
       cleanCity
     )},ID&units=metric&appid=${API_KEY}`;

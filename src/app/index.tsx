@@ -7,7 +7,8 @@ import {
   scheduleDepartureReminder,
 } from "@/lib/notificationService";
 import { Booking, Schedule, Station, supabase } from "@/lib/supabase";
-import { Stasiun } from "@/types";
+import { fetchCuacaKotaAsync } from "@/services/api";
+import { Stasiun, WeatherData } from "@/types";
 import * as Location from "expo-location";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -223,7 +224,7 @@ export default function HomeScreen() {
 
   // Navigation tab state (Beranda, Tiket Saya, Bantuan, Akun)
   const [activeTab, setActiveTab] = useState<
-    "beranda" | "tiket" | "feedback" | "akun" 
+    "beranda" | "tiket" | "bantuan" | "akun"
   >("beranda");
   const activeTabRef = useRef(activeTab);
   activeTabRef.current = activeTab;
@@ -266,6 +267,30 @@ export default function HomeScreen() {
     useState<NearestStationResult | null>(null);
   const [isLocating, setIsLocating] = useState(false);
   const [locationMessage, setLocationMessage] = useState<string | null>(null);
+
+  // State Widget Cuaca Kota Tujuan (Modul 3: External API fetch)
+  const [weather, setWeather] = useState<WeatherData | null>(null);
+  const [loadingWeather, setLoadingWeather] = useState(false);
+
+  useEffect(() => {
+    let isMounted = true;
+    setLoadingWeather(true);
+
+    fetchCuacaKotaAsync(tujuan.kota)
+      .then((res) => {
+        if (isMounted) setWeather(res);
+      })
+      .catch(() => {
+        if (isMounted) setWeather(null);
+      })
+      .finally(() => {
+        if (isMounted) setLoadingWeather(false);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [tujuan.kota]);
 
   // User Bookings state dari Supabase (public.bookings join schedules)
   const [userBookings, setUserBookings] = useState<Booking[]>([]);
@@ -1108,7 +1133,79 @@ export default function HomeScreen() {
                 </View>
               </View>
 
-            
+              {/* WIDGET CUACA KOTA TUJUAN (Modul 3: External API) */}
+              {weather && (
+                <View
+                  style={[
+                    styles.weatherCard,
+                    { backgroundColor: theme.card, borderColor: theme.border },
+                  ]}
+                >
+                  <View style={styles.weatherHeaderRow}>
+                    <View style={styles.weatherTitleBadge}>
+                      <Text
+                        style={[
+                          styles.weatherBadgeText,
+                          { color: colors.primary },
+                        ]}
+                      >
+                        🌤️ Cuaca Tujuan
+                      </Text>
+                    </View>
+                    <Text
+                      style={[
+                        styles.weatherCityText,
+                        { color: theme.textSecondary },
+                      ]}
+                    >
+                      {loadingWeather ? "Memuat..." : weather.kota}
+                    </Text>
+                  </View>
+                  <View style={styles.weatherBodyRow}>
+                    <View style={styles.weatherTempContainer}>
+                      <Text style={styles.weatherIcon}>
+                        {weather.icon || "⛅"}
+                      </Text>
+                      <Text
+                        style={[
+                          styles.weatherTempText,
+                          { color: theme.textPrimary },
+                        ]}
+                      >
+                        {weather.temp}°C
+                      </Text>
+                    </View>
+                    <View style={styles.weatherConditionContainer}>
+                      <Text
+                        style={[
+                          styles.weatherConditionText,
+                          { color: theme.textPrimary },
+                        ]}
+                      >
+                        {weather.kondisi}
+                      </Text>
+                      <Text
+                        style={[
+                          styles.weatherDescText,
+                          { color: theme.textSecondary },
+                        ]}
+                      >
+                        {weather.deskripsi}
+                      </Text>
+                      {typeof weather.kelembaban === "number" && (
+                        <Text
+                          style={[
+                            styles.weatherHumidityText,
+                            { color: colors.primary },
+                          ]}
+                        >
+                          Kelembaban: {weather.kelembaban}%
+                        </Text>
+                      )}
+                    </View>
+                  </View>
+                </View>
+              )}
 
               {/* FORM PEMESANAN */}
               <View
@@ -2431,14 +2528,14 @@ export default function HomeScreen() {
             </View>
           )}
 
-          {/* TAB feedback */}
-          {activeTab === "feedback" && (
+          {/* TAB BANTUAN */}
+          {activeTab === "bantuan" && (
             <View style={styles.tabContentContainer}>
               <View style={styles.tabContentHeader}>
                 <Text
                   style={[styles.tabContentTitle, { color: theme.textPrimary }]}
                 >
-                  Pusat feedback
+                  Pusat Bantuan
                 </Text>
                 <Text
                   style={[styles.tabContentSub, { color: theme.textSecondary }]}
@@ -2849,25 +2946,25 @@ export default function HomeScreen() {
             </Text>
           </TouchableOpacity>
 
-          {/* Tab 3: feedback */}
+          {/* Tab 3: Bantuan */}
           <TouchableOpacity
             style={styles.bottomNavItem}
-            onPress={() => setActiveTab("feedback")}
+            onPress={() => setActiveTab("bantuan")}
             activeOpacity={0.7}
             accessibilityRole="tab"
-            accessibilityState={{ selected: activeTab === "feedback" }}
-            accessibilityLabel="Tab feedback"
+            accessibilityState={{ selected: activeTab === "bantuan" }}
+            accessibilityLabel="Tab Bantuan"
           >
             <View style={styles.tabIconWrapper}>
               <Text
                 style={[
                   styles.tabIconText,
-                  activeTab === "feedback" && styles.tabIconTextActive,
+                  activeTab === "bantuan" && styles.tabIconTextActive,
                 ]}
               >
                 💬
               </Text>
-              {activeTab === "feedback" && (
+              {activeTab === "bantuan" && (
                 <View style={styles.activeTabIndicatorDot} />
               )}
             </View>
@@ -2875,10 +2972,10 @@ export default function HomeScreen() {
               style={[
                 styles.bottomNavLabel,
                 { color: theme.textSecondary },
-                activeTab === "feedback" && styles.bottomNavLabelActive,
+                activeTab === "bantuan" && styles.bottomNavLabelActive,
               ]}
             >
-              feedback
+              Bantuan
             </Text>
           </TouchableOpacity>
 

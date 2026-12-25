@@ -41,7 +41,7 @@ const bookingReminderRegistry = new Map<string, string>();
 
 export function setBookingReminderId(
   bookingKey: string,
-  notificationId: string
+  notificationId: string,
 ): void {
   if (!bookingKey || !notificationId) return;
   bookingReminderRegistry.set(bookingKey, notificationId);
@@ -87,7 +87,8 @@ export async function setupDeviceAndChannel(): Promise<NotificationSetupResult> 
     if (Platform.OS === "android") {
       await Notifications.setNotificationChannelAsync(KERETAKU_CHANNEL_ID, {
         name: "Notifikasi Keretaku",
-        description: "Peringatan pemesanan tiket dan pengingat keberangkatan kereta.",
+        description:
+          "Peringatan pemesanan tiket dan pengingat keberangkatan kereta.",
         importance: Notifications.AndroidImportance.HIGH,
         vibrationPattern: [0, 250, 250, 250],
         lightColor: "#087CF0",
@@ -178,7 +179,7 @@ export async function fetchDevicePushToken(): Promise<PushTokenResult> {
 
   try {
     const tokenResponse = await Notifications.getExpoPushTokenAsync(
-      projectId ? { projectId } : undefined
+      projectId ? { projectId } : undefined,
     );
     return {
       token: tokenResponse.data,
@@ -199,7 +200,7 @@ export async function fetchDevicePushToken(): Promise<PushTokenResult> {
 
 export async function sendBookingSuccessNotification(
   trainName: string,
-  bookingCode: string
+  bookingCode: string,
 ): Promise<string | null> {
   if (Platform.OS === "web") return null;
 
@@ -232,7 +233,7 @@ export async function sendBookingSuccessNotification(
 export async function scheduleDepartureReminder(
   trainName: string,
   seconds: number = 20,
-  extraData?: DepartureReminderData
+  extraData?: DepartureReminderData,
 ): Promise<string | null> {
   if (Platform.OS === "web") return null;
 
@@ -283,7 +284,7 @@ export async function scheduleDepartureReminder(
 }
 
 export async function cancelDepartureReminder(
-  notificationId: string
+  notificationId: string,
 ): Promise<boolean> {
   if (!notificationId || Platform.OS === "web") return false;
 
@@ -297,6 +298,66 @@ export async function cancelDepartureReminder(
     return true;
   } catch (err) {
     console.warn("Gagal membatalkan pengingat keberangkatan:", err);
+    return false;
+  }
+}
+
+export const DAILY_REMINDER_ID = "keretaku-daily-reminder";
+
+export async function isDailyReminderActive(): Promise<boolean> {
+  if (Platform.OS === "web") return false;
+  try {
+    const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+    return scheduled.some((item) => item.identifier === DAILY_REMINDER_ID);
+  } catch (err) {
+    console.warn("Gagal memeriksa status pengingat harian:", err);
+    return false;
+  }
+}
+
+export async function toggleDailyReminder(
+  enabled: boolean,
+  hour: number = 8,
+  minute: number = 0,
+): Promise<boolean> {
+  if (Platform.OS === "web") return false;
+
+  if (!enabled) {
+    try {
+      await Notifications.cancelScheduledNotificationAsync(DAILY_REMINDER_ID);
+      return false;
+    } catch (err) {
+      console.warn("Gagal membatalkan pengingat harian:", err);
+      return false;
+    }
+  }
+
+  const setup = await setupDeviceAndChannel();
+  if (!setup.granted) return false;
+
+  try {
+    await Notifications.scheduleNotificationAsync({
+      identifier: DAILY_REMINDER_ID,
+      content: {
+        title: "Cek Jadwal Keretaku ",
+        body: "Jangan lupa cek tiket dan jadwalmu hari ini!",
+        sound: "default",
+        priority: Notifications.AndroidNotificationPriority.HIGH,
+        data: {
+          screen: "/?tab=tiket",
+          type: "daily_reminder",
+        },
+      },
+      trigger: {
+        type: Notifications.SchedulableTriggerInputTypes.DAILY,
+        hour,
+        minute,
+        channelId: KERETAKU_CHANNEL_ID,
+      },
+    });
+    return true;
+  } catch (err) {
+    console.warn("Gagal menjadwalkan pengingat harian:", err);
     return false;
   }
 }

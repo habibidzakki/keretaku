@@ -1,28 +1,31 @@
-import * as Clipboard from "expo-clipboard";
-import * as Device from "expo-device";
-import { useRouter } from "expo-router";
-import React, { useState } from "react";
-import {
-  ActivityIndicator,
-  Alert,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { DesignSystem } from "@/constants/theme";
 import {
   KERETAKU_CHANNEL_ID,
   cancelDepartureReminder,
   fetchDevicePushToken,
   getEasProjectId,
+  isDailyReminderActive,
   scheduleDepartureReminder,
   sendBookingSuccessNotification,
   setupDeviceAndChannel,
+  toggleDailyReminder,
 } from "@/lib/notificationService";
+import * as Clipboard from "expo-clipboard";
+import * as Device from "expo-device";
+import { useRouter } from "expo-router";
+import { useEffect, useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  TouchableOpacity,
+  View,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const { colors } = DesignSystem;
 
@@ -30,7 +33,8 @@ export default function NotificationsScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
 
-  const [permissionStatus, setPermissionStatus] = useState<string>("Belum diperiksa");
+  const [permissionStatus, setPermissionStatus] =
+    useState<string>("Belum diperiksa");
   const [pushToken, setPushToken] = useState<string | null>(null);
   const [tokenError, setTokenError] = useState<string | null>(null);
   const [isLoadingToken, setIsLoadingToken] = useState(false);
@@ -38,7 +42,26 @@ export default function NotificationsScreen() {
 
   const [demoReminderId, setDemoReminderId] = useState<string | null>(null);
   const [isTestingLocal, setIsTestingLocal] = useState(false);
-  const [localStatusMessage, setLocalStatusMessage] = useState<string | null>(null);
+  const [localStatusMessage, setLocalStatusMessage] = useState<string | null>(
+    null,
+  );
+
+  const [isDailyOn, setIsDailyOn] = useState(false);
+
+  useEffect(() => {
+    isDailyReminderActive().then(setIsDailyOn);
+  }, []);
+
+  const handleToggleDaily = async (value: boolean) => {
+    setIsDailyOn(value);
+    const active = await toggleDailyReminder(value, 8, 0);
+    setIsDailyOn(active);
+    setLocalStatusMessage(
+      active
+        ? "Pengingat harian diaktifkan  pkl 08:00."
+        : "Pengingat harian dinonaktifkan.",
+    );
+  };
 
   const projectId = getEasProjectId();
 
@@ -58,7 +81,7 @@ export default function NotificationsScreen() {
     try {
       const setup = await setupDeviceAndChannel();
       setPermissionStatus(
-        setup.granted ? "Diizinkan (granted)" : `Tidak aktif (${setup.status})`
+        setup.granted ? "Diizinkan (granted)" : `Tidak aktif (${setup.status})`,
       );
 
       if (!setup.granted) {
@@ -74,7 +97,7 @@ export default function NotificationsScreen() {
       } else {
         setPushToken(null);
         setTokenError(
-          tokenResult.error || "Tidak dapat mengambil ExponentPushToken."
+          tokenResult.error || "Tidak dapat mengambil ExponentPushToken.",
         );
       }
     } catch (err: any) {
@@ -92,11 +115,14 @@ export default function NotificationsScreen() {
       setCopied(true);
       showFeedback(
         "Token Tersalin",
-        "ExponentPushToken berhasil disalin ke clipboard. Tempelkan ke https://expo.dev/notifications untuk pengujian."
+        "ExponentPushToken berhasil disalin ke clipboard. Tempelkan ke https://expo.dev/notifications untuk pengujian.",
       );
       setTimeout(() => setCopied(false), 3000);
     } catch (err: any) {
-      showFeedback("Gagal Menyalin", err?.message || "Tidak dapat menyalin token.");
+      showFeedback(
+        "Gagal Menyalin",
+        err?.message || "Tidak dapat menyalin token.",
+      );
     }
   };
 
@@ -104,12 +130,17 @@ export default function NotificationsScreen() {
     setIsTestingLocal(true);
     setLocalStatusMessage(null);
     try {
-      const id = await sendBookingSuccessNotification("Argo Bromo Demo", "KTK-DEMO01");
+      const id = await sendBookingSuccessNotification(
+        "Argo Bromo Demo",
+        "KTK-DEMO01",
+      );
       if (id) {
-        setLocalStatusMessage(`Notifikasi instan terkirim (ID: ${id.slice(0, 12)}...)`);
+        setLocalStatusMessage(
+          `Notifikasi instan terkirim (ID: ${id.slice(0, 12)}...)`,
+        );
       } else {
         setLocalStatusMessage(
-          "Notifikasi lokal tidak terkirim. Pastikan izin aktif di perangkat Android/iOS."
+          "Notifikasi lokal tidak terkirim. Pastikan izin aktif di perangkat Android/iOS.",
         );
       }
     } finally {
@@ -128,11 +159,11 @@ export default function NotificationsScreen() {
       if (id) {
         setDemoReminderId(id);
         setLocalStatusMessage(
-          `Pengingat dijadwalkan dalam 20 detik (ID: ${id.slice(0, 14)}...)`
+          `Pengingat dijadwalkan dalam 20 detik (ID: ${id.slice(0, 14)}...)`,
         );
       } else {
         setLocalStatusMessage(
-          "Gagal menjadwalkan pengingat. Pastikan izin notifikasi aktif."
+          "Gagal menjadwalkan pengingat. Pastikan izin notifikasi aktif.",
         );
       }
     } finally {
@@ -163,17 +194,14 @@ export default function NotificationsScreen() {
       },
     },
     null,
-    2
+    2,
   );
 
   return (
     <View style={styles.outerWrapper}>
       <View style={styles.responsiveContainer}>
         <View
-          style={[
-            styles.header,
-            { paddingTop: Math.max(insets.top, 14) + 6 },
-          ]}
+          style={[styles.header, { paddingTop: Math.max(insets.top, 14) + 6 }]}
         >
           <TouchableOpacity
             style={styles.backIconBtn}
@@ -208,14 +236,18 @@ export default function NotificationsScreen() {
               <Text
                 style={[
                   styles.infoValue,
-                  { color: Device.isDevice ? colors.success : colors.activeOrange },
+                  {
+                    color: Device.isDevice
+                      ? colors.success
+                      : colors.activeOrange,
+                  },
                 ]}
               >
                 {Platform.OS === "web"
                   ? "Web Browser"
                   : Device.isDevice
-                  ? "Perangkat Fisik"
-                  : "Emulator / Simulator"}
+                    ? "Perangkat Fisik"
+                    : "Emulator / Simulator"}
               </Text>
             </View>
             <View style={styles.divider} />
@@ -314,8 +346,8 @@ export default function NotificationsScreen() {
           <View style={styles.card}>
             <Text style={styles.sectionTitle}>Simulasi Notifikasi Lokal</Text>
             <Text style={styles.cardDesc}>
-              Uji notifikasi pemesanan instan dan pengingat keberangkatan 20 detik
-              langsung di perangkat.
+              Uji notifikasi pemesanan instan dan pengingat keberangkatan 20
+              detik langsung di perangkat.
             </Text>
 
             <View style={styles.buttonGroup}>
@@ -358,6 +390,16 @@ export default function NotificationsScreen() {
                   </Text>
                 </TouchableOpacity>
               )}
+            </View>
+
+            <View style={styles.dailyRow}>
+              <View style={{ flex: 1, paddingRight: 12 }}>
+                <Text style={styles.dailyTitle}>Pengingat Harian (08:00)</Text>
+                <Text style={styles.dailySub}>
+                  {isDailyOn ? "Aktif setiap hari" : "Nonaktif"}
+                </Text>
+              </View>
+              <Switch value={isDailyOn} onValueChange={handleToggleDaily} />
             </View>
 
             {localStatusMessage && (
@@ -489,7 +531,11 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   monoSmall: {
-    fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
+    fontFamily: Platform.select({
+      ios: "Menlo",
+      android: "monospace",
+      default: "monospace",
+    }),
     fontSize: 11,
   },
   divider: {
@@ -535,7 +581,11 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "600",
     color: colors.textPrimary,
-    fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
+    fontFamily: Platform.select({
+      ios: "Menlo",
+      android: "monospace",
+      default: "monospace",
+    }),
     marginBottom: 10,
   },
   copyTokenBtn: {
@@ -603,6 +653,25 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: "700",
   },
+  dailyRow: {
+    marginTop: 12,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: "#F1F5F9",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  dailyTitle: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: colors.textPrimary,
+  },
+  dailySub: {
+    fontSize: 11,
+    color: colors.textSecondary,
+    marginTop: 2,
+  },
   statusBox: {
     marginTop: 10,
     backgroundColor: "#EFF6FF",
@@ -625,6 +694,10 @@ const styles = StyleSheet.create({
     color: "#E2E8F0",
     fontSize: 11,
     lineHeight: 16,
-    fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
+    fontFamily: Platform.select({
+      ios: "Menlo",
+      android: "monospace",
+      default: "monospace",
+    }),
   },
 });

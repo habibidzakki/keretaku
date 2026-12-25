@@ -2,7 +2,6 @@ import { DesignSystem } from "@/constants/theme";
 import { useAuth } from "@/context/AuthContext";
 import { supabase } from "@/lib/supabase";
 import * as LocalAuthentication from "expo-local-authentication";
-import * as Notifications from "expo-notifications";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -93,10 +92,12 @@ function buatTanggalKeberangkatan(tanggal: string, waktu: string): Date | null {
 
 async function jadwalkanPengingatKereta(
   namaKereta: string,
-  asal: string,
-  tujuan: string,
+  asalKode: string,
+  tujuanKode: string,
   tanggal: string,
   waktu: string,
+  kodeBooking: string,
+  bookingId?: string,
 ) {
   const keberangkatan = buatTanggalKeberangkatan(tanggal, waktu);
 
@@ -105,39 +106,19 @@ async function jadwalkanPengingatKereta(
   }
 
   const waktuPengingat = new Date(keberangkatan.getTime() - 60 * 60 * 1000);
+  const secondsUntilReminder = Math.floor(
+    (waktuPengingat.getTime() - Date.now()) / 1000,
+  );
 
-  if (waktuPengingat.getTime() <= Date.now()) {
+  if (secondsUntilReminder <= 0) {
     return null;
   }
 
-  try {
-    await Notifications.setNotificationChannelAsync("default", {
-      name: "Pengingat Keberangkatan",
-      importance: Notifications.AndroidImportance.HIGH,
-    });
-
-    const izin = await Notifications.requestPermissionsAsync();
-
-    if (!izin.granted) {
-      return null;
-    }
-
-    return await Notifications.scheduleNotificationAsync({
-      content: {
-        title: "Pengingat Keberangkatan Kereta",
-        body: `${namaKereta}: perjalanan ${asal} menuju ${tujuan} dimulai satu jam lagi.`,
-        sound: true,
-      },
-      trigger: {
-        type: Notifications.SchedulableTriggerInputTypes.DATE,
-        date: waktuPengingat,
-        channelId: "default",
-      },
-    });
-  } catch (error) {
-    console.error("Gagal menjadwalkan pengingat:", error);
-    return null;
-  }
+  return scheduleDepartureReminder(namaKereta, secondsUntilReminder, {
+    bookingId,
+    kodeBooking,
+    route: `${asalKode} ➔ ${tujuanKode}`,
+  });
 }
 
 export default function PembayaranScreen() {
@@ -503,7 +484,15 @@ export default function PembayaranScreen() {
       setInsertedBookingId(createdId);
 
       void sendBookingSuccessNotification(namaKereta, kodeBooking);
-      await jadwalkanPengingatKereta(namaKereta, asal, tujuan, tanggal, waktu);
+      await jadwalkanPengingatKereta(
+        namaKereta,
+        asalKode,
+        tujuanKode,
+        tanggal,
+        waktu,
+        kodeBooking,
+        createdId || undefined,
+      );
 
       setIsSuccessModalVisible(true);
     } catch (err: any) {
