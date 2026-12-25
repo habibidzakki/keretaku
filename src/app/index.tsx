@@ -15,6 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Linking,
   Modal,
   Platform,
   RefreshControl,
@@ -701,6 +702,28 @@ export default function HomeScreen() {
 
   // Notification state
   const [hasNotification, setHasNotification] = useState(true);
+  const [rescheduleExpanded, setRescheduleExpanded] = useState(false);
+
+  const openExternalLink = async (
+    url: string,
+    fallbackTitle: string,
+    fallbackMessage: string
+  ) => {
+    try {
+      const supported = await Linking.canOpenURL(url);
+      if (!supported && Platform.OS !== "web") {
+        Alert.alert(fallbackTitle, fallbackMessage);
+        return;
+      }
+      await Linking.openURL(url);
+    } catch {
+      if (Platform.OS === "web" && typeof window !== "undefined") {
+        window.alert(`${fallbackTitle}\n${fallbackMessage}`);
+      } else {
+        Alert.alert(fallbackTitle, fallbackMessage);
+      }
+    }
+  };
 
   // Format currency IDR
   const formatRupiah = (angka: number) => {
@@ -2545,83 +2568,296 @@ export default function HomeScreen() {
               </View>
 
               <View style={styles.helpCardsList}>
+                {/* 1. Contact Center 24/7 (Telepon & Email) */}
                 <View
                   style={[
-                    styles.helpCard,
+                    styles.helpSectionCard,
                     { backgroundColor: theme.card, borderColor: theme.border },
                   ]}
                 >
-                  <Text style={styles.helpCardIcon}>📞</Text>
-                  <View style={styles.helpCardContent}>
+                  <View style={styles.helpSectionHeader}>
+                    <View style={styles.helpIconBadgeBlue}>
+                      <Text style={styles.helpCardIcon}>📞</Text>
+                    </View>
+                    <View style={styles.helpCardContent}>
+                      <Text
+                        style={[
+                          styles.helpCardTitle,
+                          { color: theme.textPrimary },
+                        ]}
+                      >
+                        Contact Center 24/7
+                      </Text>
+                      <Text
+                        style={[
+                          styles.helpCardDesc,
+                          { color: theme.textSecondary },
+                        ]}
+                      >
+                        Hubungi tim dukungan untuk kendala tiket & jadwal
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View
+                    style={[
+                      styles.helpContactInfoBox,
+                      {
+                        backgroundColor: theme.inputBg,
+                        borderColor: theme.border,
+                      },
+                    ]}
+                  >
                     <Text
                       style={[
-                        styles.helpCardTitle,
+                        styles.helpContactInfoText,
                         { color: theme.textPrimary },
                       ]}
                     >
-                      Contact Center 121
+                      📱 0822-3055-3286
                     </Text>
                     <Text
                       style={[
-                        styles.helpCardDesc,
-                        { color: theme.textSecondary },
+                        styles.helpContactInfoText,
+                        { color: theme.textPrimary, marginTop: 4 },
                       ]}
                     >
-                      Bebas pulsa untuk keluhan dan info jadwal
+                      ✉️ support@keretaku.app
                     </Text>
+                  </View>
+
+                  <View style={styles.helpActionRow}>
+                    <TouchableOpacity
+                      style={styles.helpCallButton}
+                      onPress={() =>
+                        void openExternalLink(
+                          "tel:082230553286",
+                          "Tidak Dapat Membuka Telepon",
+                          "Perangkat atau emulator tidak mendukung panggilan langsung. Silakan hubungi manual di 0822-3055-3286."
+                        )
+                      }
+                      activeOpacity={0.8}
+                      accessibilityRole="button"
+                      accessibilityLabel="Telepon Contact Center"
+                    >
+                      <Text style={styles.helpCallButtonText}>
+                        📞 Telepon Sekarang
+                      </Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={[
+                        styles.helpEmailButton,
+                        {
+                          backgroundColor: isDarkMode
+                            ? "#1E3A5F"
+                            : colors.lightBlue,
+                          borderColor: isDarkMode ? "#3B82F6" : "#93C5FD",
+                        },
+                      ]}
+                      onPress={() =>
+                        void openExternalLink(
+                          "mailto:support@keretaku.app",
+                          "Tidak Dapat Membuka Email",
+                          "Aplikasi email tidak tersedia di perangkat ini. Kirim pesan manual ke support@keretaku.app."
+                        )
+                      }
+                      activeOpacity={0.8}
+                      accessibilityRole="button"
+                      accessibilityLabel="Kirim Email Dukungan"
+                    >
+                      <Text
+                        style={[
+                          styles.helpEmailButtonText,
+                          { color: isDarkMode ? "#E0F2FE" : colors.primary },
+                        ]}
+                      >
+                        ✉️ Kirim Email
+                      </Text>
+                    </TouchableOpacity>
                   </View>
                 </View>
+
+                {/* 2. Live Chat WhatsApp */}
                 <View
                   style={[
-                    styles.helpCard,
+                    styles.helpSectionCard,
                     { backgroundColor: theme.card, borderColor: theme.border },
                   ]}
                 >
-                  <Text style={styles.helpCardIcon}>💬</Text>
-                  <View style={styles.helpCardContent}>
-                    <Text
-                      style={[
-                        styles.helpCardTitle,
-                        { color: theme.textPrimary },
-                      ]}
-                    >
-                      Live Chat WhatsApp
-                    </Text>
-                    <Text
-                      style={[
-                        styles.helpCardDesc,
-                        { color: theme.textSecondary },
-                      ]}
-                    >
-                      Respon cepat admin 24 jam
-                    </Text>
+                  <View style={styles.helpSectionHeader}>
+                    <View style={styles.helpIconBadgeGreen}>
+                      <Text style={styles.helpCardIcon}>💬</Text>
+                    </View>
+                    <View style={styles.helpCardContent}>
+                      <Text
+                        style={[
+                          styles.helpCardTitle,
+                          { color: theme.textPrimary },
+                        ]}
+                      >
+                        Live Chat WhatsApp
+                      </Text>
+                      <Text
+                        style={[
+                          styles.helpCardDesc,
+                          { color: theme.textSecondary },
+                        ]}
+                      >
+                        Respon cepat admin 24 jam melalui WhatsApp resmi
+                      </Text>
+                    </View>
                   </View>
+
+                  <TouchableOpacity
+                    style={styles.helpWhatsappButton}
+                    onPress={() =>
+                      void openExternalLink(
+                        "https://wa.me/6282230553286?text=Halo%20Admin%20Keretaku%2C%20saya%20membutuhkan%20bantuan%20terkait%20pemesanan%20tiket.",
+                        "WhatsApp Tidak Tersedia",
+                        "Pastikan aplikasi WhatsApp terinstal di perangkat Anda, atau hubungi kami di 0822-3055-3286."
+                      )
+                    }
+                    activeOpacity={0.85}
+                    accessibilityRole="button"
+                    accessibilityLabel="Live Chat WhatsApp"
+                  >
+                    <Text style={styles.helpWhatsappButtonText}>
+                      💬 Mulai Live Chat WhatsApp
+                    </Text>
+                  </TouchableOpacity>
                 </View>
+
+                {/* 3. Panduan Reschedule & Pembatalan (Accordion Interaktif) */}
                 <View
                   style={[
-                    styles.helpCard,
+                    styles.helpSectionCard,
                     { backgroundColor: theme.card, borderColor: theme.border },
                   ]}
                 >
-                  <Text style={styles.helpCardIcon}>❓</Text>
-                  <View style={styles.helpCardContent}>
+                  <TouchableOpacity
+                    style={styles.helpAccordionHeader}
+                    onPress={() => setRescheduleExpanded((prev) => !prev)}
+                    activeOpacity={0.75}
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: rescheduleExpanded }}
+                    accessibilityLabel="Panduan Reschedule dan Pembatalan"
+                  >
+                    <View style={styles.helpIconBadgeOrange}>
+                      <Text style={styles.helpCardIcon}>❓</Text>
+                    </View>
+                    <View style={styles.helpCardContent}>
+                      <Text
+                        style={[
+                          styles.helpCardTitle,
+                          { color: theme.textPrimary },
+                        ]}
+                      >
+                        Panduan Reschedule & Pembatalan
+                      </Text>
+                      <Text
+                        style={[
+                          styles.helpCardDesc,
+                          { color: theme.textSecondary },
+                        ]}
+                      >
+                        Ketuk untuk melihat syarat, biaya & langkah lengkap
+                      </Text>
+                    </View>
                     <Text
                       style={[
-                        styles.helpCardTitle,
-                        { color: theme.textPrimary },
-                      ]}
-                    >
-                      Panduan Reschedule & Refund
-                    </Text>
-                    <Text
-                      style={[
-                        styles.helpCardDesc,
+                        styles.helpAccordionChevron,
                         { color: theme.textSecondary },
                       ]}
                     >
-                      Tata cara pembatalan dan ubah jadwal
+                      {rescheduleExpanded ? "▾" : "▸"}
                     </Text>
-                  </View>
+                  </TouchableOpacity>
+
+                  {rescheduleExpanded && (
+                    <View
+                      style={[
+                        styles.helpAccordionBody,
+                        { borderTopColor: theme.border },
+                      ]}
+                    >
+                      <View
+                        style={[
+                          styles.helpPolicyBadge,
+                          {
+                            backgroundColor: isDarkMode
+                              ? "#451A03"
+                              : "#FFFBEB",
+                            borderColor: isDarkMode ? "#D97706" : "#FDE68A",
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.helpPolicyBadgeText,
+                            { color: isDarkMode ? "#FDE68A" : "#B45309" },
+                          ]}
+                        >
+                          ⏰ Batas maksimal pengajuan: H-2 jam sebelum jadwal
+                          keberangkatan kereta.
+                        </Text>
+                      </View>
+
+                      {[
+                        {
+                          step: "1",
+                          title: "Cek Status & Batas Waktu",
+                          desc: "Buka tab Tiket Saya dan pastikan tiket masih berstatus LUNAS (PAID) serta jadwal berangkat minimal 2 jam lagi.",
+                        },
+                        {
+                          step: "2",
+                          title: "Ketentuan Biaya Administrasi",
+                          desc: "Perubahan jadwal (reschedule) atau pembatalan dikenakan biaya administrasi 25% dari tarif dasar tiket. Selisih harga berlaku jika tarif baru lebih tinggi.",
+                        },
+                        {
+                          step: "3",
+                          title: "Batalkan Tiket Lama / Hubungi Admin",
+                          desc: "Tekan tombol Batalkan Tiket pada kartu tiket aktif (pengingat keberangkatan otomatis ikut dibatalkan) atau hubungi Live Chat WhatsApp untuk bantuan reschedule.",
+                        },
+                        {
+                          step: "4",
+                          title: "Pilih Jadwal & Kursi Baru",
+                          desc: "Kembali ke tab Beranda, cari rute dan tanggal baru, lalu pilih gerbong serta nomor kursi sesuai kebutuhan Anda.",
+                        },
+                        {
+                          step: "5",
+                          title: "Verifikasi & E-Tiket Terbaru Terbit",
+                          desc: "Selesaikan verifikasi biometrik dan pembayaran. E-tiket baru serta notifikasi konfirmasi akan langsung muncul di tab Tiket Saya.",
+                        },
+                      ].map((item) => (
+                        <View key={item.step} style={styles.helpStepRow}>
+                          <View style={styles.helpStepNumber}>
+                            <Text style={styles.helpStepNumberText}>
+                              {item.step}
+                            </Text>
+                          </View>
+                          <View style={styles.helpStepContent}>
+                            <Text
+                              style={[
+                                styles.helpStepTitle,
+                                { color: theme.textPrimary },
+                              ]}
+                            >
+                              {item.title}
+                            </Text>
+                            <Text
+                              style={[
+                                styles.helpStepDesc,
+                                { color: theme.textSecondary },
+                              ]}
+                            >
+                              {item.desc}
+                            </Text>
+                          </View>
+                        </View>
+                      ))}
+                    </View>
+                  )}
                 </View>
               </View>
             </View>
@@ -4376,5 +4612,168 @@ const styles = StyleSheet.create({
   locationErrorText: {
     fontSize: 12,
     fontWeight: "600",
+  },
+
+  // Pusat Bantuan Interactive Styles
+  helpSectionCard: {
+    borderRadius: 16,
+    padding: 16,
+    borderWidth: 1,
+    ...Platform.select({
+      ios: {
+        shadowColor: "#000",
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.05,
+        shadowRadius: 6,
+      },
+      android: {
+        elevation: 2,
+      },
+      web: {
+        boxShadow: "0 2px 8px rgba(0,0,0,0.04)",
+      },
+    }),
+  },
+  helpSectionHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginBottom: 12,
+  },
+  helpIconBadgeBlue: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: "#DCEEFF",
+    justifyContent: "center",
+    alignItems: "center",
+    marginRight: 12,
+  },
+  helpIconBadgeGreen: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: "#DCFCE7",
+    justifyContent: "center",
+    alignItems: "center",
+    marginRight: 12,
+  },
+  helpIconBadgeOrange: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: "#FFEDD5",
+    justifyContent: "center",
+    alignItems: "center",
+    marginRight: 12,
+  },
+  helpContactInfoBox: {
+    borderRadius: 10,
+    borderWidth: 1,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    marginBottom: 12,
+  },
+  helpContactInfoText: {
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  helpActionRow: {
+    flexDirection: "row",
+    gap: 10,
+  },
+  helpCallButton: {
+    flex: 1,
+    backgroundColor: colors.primary,
+    paddingVertical: 11,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  helpCallButtonText: {
+    color: colors.white,
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  helpEmailButton: {
+    flex: 1,
+    paddingVertical: 11,
+    borderRadius: 10,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  helpEmailButtonText: {
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  helpWhatsappButton: {
+    backgroundColor: "#25D366",
+    paddingVertical: 12,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  helpWhatsappButtonText: {
+    color: "#FFFFFF",
+    fontSize: 14,
+    fontWeight: "800",
+  },
+  helpAccordionHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  helpAccordionChevron: {
+    fontSize: 18,
+    fontWeight: "700",
+    marginLeft: 8,
+  },
+  helpAccordionBody: {
+    marginTop: 14,
+    paddingTop: 14,
+    borderTopWidth: 1,
+  },
+  helpPolicyBadge: {
+    borderRadius: 10,
+    borderWidth: 1,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    marginBottom: 14,
+  },
+  helpPolicyBadgeText: {
+    fontSize: 12,
+    fontWeight: "700",
+    lineHeight: 17,
+  },
+  helpStepRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    marginBottom: 12,
+  },
+  helpStepNumber: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: colors.primary,
+    justifyContent: "center",
+    alignItems: "center",
+    marginRight: 10,
+    marginTop: 1,
+  },
+  helpStepNumberText: {
+    color: colors.white,
+    fontSize: 12,
+    fontWeight: "800",
+  },
+  helpStepContent: {
+    flex: 1,
+  },
+  helpStepTitle: {
+    fontSize: 13,
+    fontWeight: "700",
+    marginBottom: 2,
+  },
+  helpStepDesc: {
+    fontSize: 12,
+    lineHeight: 17,
   },
 });
